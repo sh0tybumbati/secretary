@@ -3,3 +3,4 @@ dist/
 .env
 knowledge-base.md
 pending-kb.json
+boss-instructions.json

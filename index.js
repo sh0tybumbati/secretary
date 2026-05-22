@@ -112,8 +112,18 @@ function logActivity(entry) {
   if (activityLog.length > 100) activityLog.pop();
 }
 
-// ── Boss instructions — injected into every customer conversation ─────────────
-const bossInstructions = [];
+// ── Boss instructions — persisted, injected into every customer conversation ──
+const BOSS_INSTRUCTIONS_FILE = path.join(process.cwd(), "boss-instructions.json");
+
+function loadBossInstructions() {
+  try { return JSON.parse(fs.readFileSync(BOSS_INSTRUCTIONS_FILE, "utf8")); } catch (_) { return []; }
+}
+
+function saveBossInstructions() {
+  fs.writeFileSync(BOSS_INSTRUCTIONS_FILE, JSON.stringify(bossInstructions, null, 2));
+}
+
+const bossInstructions = loadBossInstructions();
 
 // ── Customer session store ────────────────────────────────────────────────────
 const sessions = {};
@@ -193,9 +203,12 @@ Be direct, honest, and helpful. You can:
 - Discuss specific customer situations and how to handle them
 - Be updated on services, pricing, schedules, or anything business-related
 
-When the owner gives you an instruction to apply to customer interactions, acknowledge it clearly and confirm it will be saved.
+When the owner gives you a behavioural instruction (e.g. "always ask for their email", "never mention X"), acknowledge it and confirm it will be saved.
 
-Current active instructions from the owner:
+When the owner asks you to add something to the knowledge base (e.g. "add this to the KB", "remember our prices are X", "save this"), include the content to add at the very end of your reply using this exact format on a new line:
+[ADD_KB: the content to add]
+
+Current active instructions:
 ${bossInstructions.length > 0 ? bossInstructions.map((i, n) => `${n + 1}. ${i}`).join("\n") : "(none yet)"}`;
 }
 
@@ -311,6 +324,7 @@ app.post("/admin/instructions", (req, res) => {
   const { instruction } = req.body;
   if (!instruction?.trim()) return res.status(400).json({ error: "instruction required" });
   bossInstructions.push(instruction.trim());
+  saveBossInstructions();
   res.json({ ok: true, count: bossInstructions.length });
 });
 
@@ -318,6 +332,7 @@ app.delete("/admin/instructions/:index", (req, res) => {
   const idx = parseInt(req.params.index);
   if (idx >= 0 && idx < bossInstructions.length) {
     bossInstructions.splice(idx, 1);
+    saveBossInstructions();
     res.json({ ok: true });
   } else {
     res.status(404).json({ error: "not found" });
@@ -335,19 +350,28 @@ app.post("/admin/chat", async (req, res) => {
   if (bossHistory.length > 30) bossHistory.splice(0, bossHistory.length - 30);
 
   try {
-    const reply = await callLLM(
+    let reply = await callLLM(
       [{ role: "system", content: getBossSystemPrompt() }, ...bossHistory],
       500
     );
     bossHistory.push({ role: "assistant", content: reply });
 
-    // Auto-detect if the message is an instruction to save
-    const isInstruction = /^(from now on|always|never|don't|do not|make sure|when a customer|if a customer|tell customers|stop|start|add|remove|change|update)/i.test(message.trim());
+    // Extract and apply any [ADD_KB: ...] tag
+    let kbAdded = false;
+    reply = reply.replace(/\[ADD_KB:\s*([\s\S]*?)\]/gi, (_, entry) => {
+      fs.appendFileSync(KB_FILE, `\n\n${entry.trim()}`);
+      kbAdded = true;
+      return "";
+    }).trim();
+
+    // Auto-detect behavioural instructions and persist
+    const isInstruction = /^(from now on|always|never|don't|do not|make sure|when a customer|if a customer|tell customers|stop|start)/i.test(message.trim());
     if (isInstruction) {
       bossInstructions.push(message.trim());
+      saveBossInstructions();
     }
 
-    res.json({ reply, instructionSaved: isInstruction });
+    res.json({ reply, instructionSaved: isInstruction, kbAdded });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

@@ -1123,7 +1123,7 @@ refreshLog();
 const chatEl = document.getElementById('chat-messages');
 let chatStarted = false;
 
-function addBubble(text, role, showPill) {
+function addBubble(text, role, showInstructionPill, showKbPill) {
   if (!chatStarted) {
     chatEl.innerHTML = '';
     chatStarted = true;
@@ -1134,10 +1134,19 @@ function addBubble(text, role, showPill) {
   bubble.className = `bubble ${role}`;
   bubble.textContent = text;
   wrap.appendChild(bubble);
-  if (showPill) {
+  if (showInstructionPill) {
     const pill = document.createElement('span');
     pill.className = 'saved-pill';
     pill.textContent = '✓ instruction saved';
+    wrap.appendChild(pill);
+  }
+  if (showKbPill) {
+    const pill = document.createElement('span');
+    pill.className = 'saved-pill';
+    pill.style.borderColor = 'rgba(59,130,246,0.4)';
+    pill.style.color = 'var(--accent)';
+    pill.style.background = 'var(--accent-dim)';
+    pill.textContent = '✓ added to knowledge base';
     wrap.appendChild(pill);
   }
   chatEl.appendChild(wrap);
@@ -1179,10 +1188,13 @@ async function sendMessage() {
     if (data.error) {
       addBubble('Error: ' + data.error, 'bot');
     } else {
-      addBubble(data.reply, 'bot', data.instructionSaved);
+      addBubble(data.reply, 'bot', data.instructionSaved, data.kbAdded);
       if (data.instructionSaved) {
         loadInstructions();
         toast('Instruction saved — now active in customer chats');
+      }
+      if (data.kbAdded) {
+        toast('Added to knowledge base');
       }
     }
   } catch(e) {
