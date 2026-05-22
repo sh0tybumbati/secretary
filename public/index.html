@@ -1505,6 +1505,20 @@ async function checkConnectivity() {
 checkConnectivity();
 checkForUpdate();
 loadSettings();
+
+if (new URLSearchParams(location.search).get('firstrun')) {
+  switchView('settings', document.querySelector('[data-view="settings"]'));
+  document.body.insertAdjacentHTML('afterbegin', `
+    <div id="firstrun-banner" style="position:fixed;top:0;left:0;right:0;z-index:9999;
+      background:#14532d;border-bottom:1px solid var(--green);color:var(--text);
+      padding:9px 20px;font-size:13px;display:flex;align-items:center;gap:10px">
+      <span style="color:var(--green);font-weight:700">👋</span>
+      <span>Welcome! Fill in your settings below to get started — at minimum you need your WhatsApp token and LM Studio URL.</span>
+      <button onclick="this.parentElement.remove();document.getElementById('sidebar').style.marginTop=''"
+        style="margin-left:auto;background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:16px">✕</button>
+    </div>`);
+  document.getElementById('sidebar').style.marginTop = '38px';
+}
 </script>
 </body>
 </html>

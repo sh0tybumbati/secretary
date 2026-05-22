@@ -9,6 +9,27 @@ const app = express();
 app.use(express.json());
 app.use(express.static(path.join(__dirname, "public")));
 
+// ── First-run .env creation ───────────────────────────────────────────────────
+const ENV_PATH = path.join(process.cwd(), ".env");
+let firstRun = false;
+
+if (!fs.existsSync(ENV_PATH)) {
+  firstRun = true;
+  fs.writeFileSync(ENV_PATH, `LM_STUDIO_URL=http://localhost:1234
+LM_MODEL=local-model
+WHATSAPP_TOKEN=
+WHATSAPP_PHONE_ID=
+VERIFY_TOKEN=
+OWNER_PHONE=
+BUSINESS_NAME=
+SERVICES=
+BUSINESS_HOURS=Monday-Saturday, 9AM-6PM
+PORT=47821
+STRICT_MODE=false
+`);
+  console.log("📝 Created default .env — open Settings to configure");
+}
+
 // ── Auto-update (binary only) ─────────────────────────────────────────────────
 const REPO = "Sh0tybumbati/secretary";
 let currentBuild = 0;
@@ -455,9 +476,10 @@ applyPendingUpdate();
 const PORT = process.env.PORT || 47821;
 const url = `http://localhost:${PORT}`;
 
-function openBrowser() {
-  const cmd = process.platform === "win32" ? `start ${url}` : `xdg-open ${url}`;
-  exec(cmd, (err) => { if (err) console.log(`Open ${url} in your browser`); });
+function openBrowser(firstLaunch = false) {
+  const target = firstLaunch ? `${url}/?firstrun=1` : url;
+  const cmd = process.platform === "win32" ? `start ${target}` : `xdg-open ${target}`;
+  exec(cmd, (err) => { if (err) console.log(`Open ${target} in your browser`); });
 }
 
 function killPort(port) {
@@ -475,7 +497,7 @@ function startServer() {
     console.log(`📡 LM Studio: ${process.env.LM_STUDIO_URL || "http://localhost:1234"}`);
     console.log(`💼 Business: ${process.env.BUSINESS_NAME || "(not set)"}`);
     console.log(`🖥️  Admin panel: ${url}\n`);
-    openBrowser();
+    openBrowser(firstRun);
     checkForUpdates();
   }).on("error", (err) => {
     console.error(err.code === "EADDRINUSE" ? `Port ${PORT} still in use — try restarting` : err.message);
