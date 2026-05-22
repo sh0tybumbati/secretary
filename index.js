@@ -105,6 +105,21 @@ function savePending(items) {
   fs.writeFileSync(PENDING_KB_FILE, JSON.stringify(items, null, 2));
 }
 
+// ── Appointments ─────────────────────────────────────────────────────────────
+const APPOINTMENTS_FILE = path.join(process.cwd(), "appointments.json");
+
+function loadAppointments() {
+  try { return JSON.parse(fs.readFileSync(APPOINTMENTS_FILE, "utf8")); } catch (_) { return []; }
+}
+
+function saveAppointments(list) {
+  fs.writeFileSync(APPOINTMENTS_FILE, JSON.stringify(list, null, 2));
+}
+
+function makeId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
 // ── Activity log (last 100 entries) ──────────────────────────────────────────
 const activityLog = [];
 function logActivity(entry) {
@@ -160,7 +175,8 @@ BOOKING PROCESS:
 2. Ask what service they need
 3. Ask for preferred date and time
 4. Confirm the details back to them
-5. Tell them the team will confirm the slot within [timeframe]
+5. Once they confirm, tell them it is booked and add this tag on a new line (never shown to customer):
+[BOOK: {"name":"Full Name","service":"Service","date":"YYYY-MM-DD","time":"HH:MM","price":"$XX","location":""}]
 
 ESCALATION:
 If a customer is frustrated, has a complaint, or asks something you can't answer confidently,
@@ -267,6 +283,42 @@ async function notifyEscalation(customerPhone, lastMessage) {
 
 app.get("/admin/logs", (req, res) => res.json(activityLog));
 
+// ── Appointments API ──────────────────────────────────────────────────────────
+app.get("/admin/appointments", (req, res) => {
+  let list = loadAppointments();
+  if (req.query.from) list = list.filter(a => a.date >= req.query.from);
+  if (req.query.to)   list = list.filter(a => a.date <= req.query.to);
+  res.json(list);
+});
+
+app.post("/admin/appointments", (req, res) => {
+  const { customerName, date, time } = req.body;
+  if (!customerName || !date || !time) return res.status(400).json({ error: "customerName, date, time required" });
+  const list = loadAppointments();
+  const appt = { id: makeId(), ...req.body, bookedByBot: false, createdAt: new Date().toISOString() };
+  list.push(appt);
+  saveAppointments(list);
+  res.json(appt);
+});
+
+app.put("/admin/appointments/:id", (req, res) => {
+  const list = loadAppointments();
+  const idx = list.findIndex(a => a.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: "not found" });
+  list[idx] = { ...list[idx], ...req.body, id: list[idx].id };
+  saveAppointments(list);
+  res.json(list[idx]);
+});
+
+app.delete("/admin/appointments/:id", (req, res) => {
+  const list = loadAppointments();
+  const idx = list.findIndex(a => a.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: "not found" });
+  list.splice(idx, 1);
+  saveAppointments(list);
+  res.json({ ok: true });
+});
+
 // ── Customer simulation ───────────────────────────────────────────────────────
 const PREVIEW_PHONE = "__preview__";
 
@@ -286,7 +338,20 @@ app.post("/admin/simulate", async (req, res) => {
     session.history.push({ role: "assistant", content: aiReply });
 
     const needsEscalation = /\[ESCALATE\]/i.test(aiReply);
-    const cleanReply = aiReply.replace(/\[ESCALATE\]/gi, "").trim();
+    let cleanReply = aiReply.replace(/\[ESCALATE\]/gi, "").trim();
+
+    cleanReply = cleanReply.replace(/\[BOOK:\s*({[\s\S]*?})\]/gi, (_, json) => {
+      try {
+        const b = JSON.parse(json);
+        const list = loadAppointments();
+        list.push({ id: makeId(), customerName: b.name || "Unknown", phone: PREVIEW_PHONE,
+          service: b.service || "", date: b.date || "", time: b.time || "",
+          location: b.location || "", price: b.price || "", notes: b.notes || "",
+          bookedByBot: true, createdAt: new Date().toISOString() });
+        saveAppointments(list);
+      } catch (_) {}
+      return "";
+    }).trim();
 
     logActivity({ type: "message", phone: "preview", incomingText: message, reply: cleanReply, escalated: needsEscalation });
 
@@ -528,7 +593,21 @@ app.post("/webhook", async (req, res) => {
     console.log(`🤖 Reply to [${from}]: ${aiReply}`);
 
     const needsEscalation = /\[ESCALATE\]/i.test(aiReply);
-    const cleanReply = aiReply.replace(/\[ESCALATE\]/gi, "").trim();
+    let cleanReply = aiReply.replace(/\[ESCALATE\]/gi, "").trim();
+
+    // Auto-book appointment if bot collected all details
+    cleanReply = cleanReply.replace(/\[BOOK:\s*({[\s\S]*?})\]/gi, (_, json) => {
+      try {
+        const b = JSON.parse(json);
+        const list = loadAppointments();
+        list.push({ id: makeId(), customerName: b.name || "Unknown", phone: from,
+          service: b.service || "", date: b.date || "", time: b.time || "",
+          location: b.location || "", price: b.price || "", notes: b.notes || "",
+          bookedByBot: true, createdAt: new Date().toISOString() });
+        saveAppointments(list);
+      } catch (_) {}
+      return "";
+    }).trim();
 
     logActivity({ type: "message", phone: from, incomingText, reply: cleanReply, escalated: needsEscalation });
 

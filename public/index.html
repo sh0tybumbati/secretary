@@ -796,6 +796,164 @@
     padding:6px 12px;border-radius:6px;cursor:pointer;font-size:12px;font-family:var(--sans);
   }
 
+  /* ── Calendar ───────────────────────────────────────────────────────────── */
+  #view-calendar { display:none; flex-direction:column; overflow:hidden; }
+  #view-calendar.active { display:flex; }
+
+  .cal-topbar {
+    padding:16px 24px 12px; border-bottom:1px solid var(--border);
+    display:flex; align-items:center; gap:12px; flex-shrink:0;
+  }
+  .cal-nav-group { display:flex; align-items:center; gap:4px; }
+  .cal-nav-btn {
+    background:var(--raised); border:1px solid var(--border); color:var(--text-dim);
+    width:30px; height:30px; border-radius:6px; cursor:pointer; font-size:16px;
+    display:flex; align-items:center; justify-content:center; transition:all 0.15s;
+  }
+  .cal-nav-btn:hover { color:var(--text); border-color:var(--border-bright); }
+  .cal-today-btn {
+    background:var(--raised); border:1px solid var(--border); color:var(--text-dim);
+    padding:5px 12px; border-radius:6px; cursor:pointer; font-size:12px;
+    font-family:var(--sans); font-weight:600; transition:all 0.15s;
+  }
+  .cal-today-btn:hover { color:var(--text); border-color:var(--border-bright); }
+  .cal-title { font-size:16px; font-weight:700; min-width:160px; }
+  .cal-view-group {
+    display:flex; border:1px solid var(--border); border-radius:7px; overflow:hidden; margin-left:auto;
+  }
+  .cal-view-btn {
+    background:none; border:none; color:var(--text-muted); padding:5px 14px;
+    cursor:pointer; font-size:12px; font-family:var(--sans); font-weight:600;
+    transition:all 0.15s; border-right:1px solid var(--border);
+  }
+  .cal-view-btn:last-child { border-right:none; }
+  .cal-view-btn.active { background:var(--accent); color:#fff; }
+  .cal-add-btn {
+    background:var(--accent); border:none; color:#fff; padding:6px 16px;
+    border-radius:7px; cursor:pointer; font-size:13px; font-family:var(--sans);
+    font-weight:600; white-space:nowrap; transition:opacity 0.15s;
+  }
+  .cal-add-btn:hover { opacity:0.85; }
+
+  /* Month view */
+  .cal-month { display:flex; flex-direction:column; flex:1; overflow:hidden; }
+  .cal-dow-header {
+    display:grid; grid-template-columns:repeat(7,1fr);
+    border-bottom:1px solid var(--border); flex-shrink:0;
+  }
+  .cal-dow { padding:8px 10px; font-family:var(--mono); font-size:10px;
+    color:var(--text-muted); text-transform:uppercase; letter-spacing:0.5px; }
+  .cal-month-grid {
+    display:grid; grid-template-columns:repeat(7,1fr);
+    flex:1; overflow-y:auto;
+  }
+  .cal-day {
+    border-right:1px solid var(--border); border-bottom:1px solid var(--border);
+    padding:6px 8px; min-height:90px; cursor:pointer; transition:background 0.1s;
+    position:relative;
+  }
+  .cal-day:hover { background:var(--raised); }
+  .cal-day.other-month .cal-day-num { color:var(--text-muted); opacity:0.4; }
+  .cal-day.today .cal-day-num {
+    background:var(--accent); color:#fff; border-radius:50%;
+    width:22px; height:22px; display:flex; align-items:center; justify-content:center;
+  }
+  .cal-day-num { font-size:12px; font-weight:600; margin-bottom:4px; width:22px; height:22px;
+    display:flex; align-items:center; justify-content:center; }
+  .cal-appt-tag {
+    font-size:10px; padding:2px 6px; border-radius:3px; margin-bottom:2px;
+    background:var(--accent-dim); border-left:2px solid var(--accent); color:var(--text);
+    cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    transition:background 0.1s;
+  }
+  .cal-appt-tag:hover { background:rgba(59,130,246,0.2); }
+  .cal-appt-tag.bot { border-color:var(--green); background:var(--green-glow); }
+  .cal-more { font-size:10px; color:var(--text-muted); font-family:var(--mono); padding:1px 6px; cursor:pointer; }
+
+  /* Week / Day view */
+  .cal-week { display:flex; flex-direction:column; flex:1; overflow:hidden; }
+  .cal-week-header {
+    display:grid; border-bottom:1px solid var(--border); flex-shrink:0;
+  }
+  .cal-week-col-head {
+    padding:8px 4px; text-align:center; font-size:11px; font-weight:600;
+    border-right:1px solid var(--border);
+  }
+  .cal-week-col-head .dow { color:var(--text-muted); font-family:var(--mono); font-size:10px; display:block; }
+  .cal-week-col-head .dnum { font-size:18px; font-weight:700; }
+  .cal-week-col-head.today .dnum {
+    background:var(--accent); color:#fff; border-radius:50%;
+    width:32px; height:32px; display:inline-flex; align-items:center; justify-content:center;
+  }
+  .cal-time-grid { display:flex; flex:1; overflow-y:auto; }
+  .cal-time-labels { width:52px; flex-shrink:0; }
+  .cal-time-label {
+    height:60px; display:flex; align-items:flex-start; justify-content:flex-end;
+    padding:0 8px; font-family:var(--mono); font-size:10px; color:var(--text-muted);
+    border-bottom:1px solid var(--border);
+  }
+  .cal-day-cols { flex:1; display:grid; position:relative; }
+  .cal-day-col {
+    border-right:1px solid var(--border); position:relative;
+  }
+  .cal-hour-line {
+    height:60px; border-bottom:1px solid var(--border);
+  }
+  .cal-time-appt {
+    position:absolute; left:2px; right:2px;
+    background:var(--accent-dim); border-left:3px solid var(--accent);
+    border-radius:4px; padding:3px 6px; font-size:11px; cursor:pointer;
+    overflow:hidden; transition:background 0.1s; z-index:1;
+  }
+  .cal-time-appt:hover { background:rgba(59,130,246,0.25); }
+  .cal-time-appt.bot { border-color:var(--green); background:var(--green-glow); }
+  .cal-time-appt .appt-name { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .cal-time-appt .appt-svc { font-family:var(--mono); font-size:10px; color:var(--text-muted); }
+
+  /* Appointment modal */
+  .modal-overlay {
+    position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:1000;
+    display:flex; align-items:center; justify-content:center;
+    animation:fadeIn 0.15s ease;
+  }
+  .modal {
+    background:var(--surface); border:1px solid var(--border-bright);
+    border-radius:14px; padding:24px 28px; width:440px; max-width:95vw;
+    max-height:90vh; overflow-y:auto; box-shadow:0 20px 60px rgba(0,0,0,0.5);
+  }
+  .modal-title {
+    font-size:16px; font-weight:700; margin-bottom:20px;
+    display:flex; align-items:center; justify-content:space-between;
+  }
+  .modal-close {
+    background:none; border:none; color:var(--text-muted); cursor:pointer;
+    font-size:20px; line-height:1; padding:0 4px;
+  }
+  .modal-close:hover { color:var(--text); }
+  .modal-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  .modal-grid .full { grid-column:1/-1; }
+  .modal-field { display:flex; flex-direction:column; gap:5px; }
+  .modal-field label { font-size:12px; font-weight:600; color:var(--text-dim); }
+  .modal-field input, .modal-field textarea, .modal-field select {
+    background:var(--void); border:1px solid var(--border); color:var(--text);
+    padding:7px 10px; border-radius:6px; font-family:var(--mono); font-size:12px;
+    outline:none; transition:border-color 0.2s; width:100%;
+  }
+  .modal-field input:focus, .modal-field textarea:focus { border-color:var(--accent); }
+  .modal-actions { display:flex; gap:8px; margin-top:20px; }
+  .btn-modal-save {
+    flex:1; background:var(--accent); border:none; color:#fff; padding:9px;
+    border-radius:7px; cursor:pointer; font-size:13px; font-weight:600; font-family:var(--sans);
+  }
+  .btn-modal-delete {
+    background:rgba(239,68,68,0.1); border:1px solid rgba(239,68,68,0.3); color:var(--red);
+    padding:9px 16px; border-radius:7px; cursor:pointer; font-size:13px; font-family:var(--sans);
+  }
+  .bot-badge {
+    font-family:var(--mono); font-size:10px; color:var(--green); background:var(--green-glow);
+    border:1px solid rgba(16,185,129,0.3); padding:2px 8px; border-radius:4px;
+  }
+
   ::-webkit-scrollbar { width: 5px; }
   ::-webkit-scrollbar-track { background: transparent; }
   ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
@@ -845,6 +1003,14 @@
         <path d="M8 5v6" stroke-linecap="round"/>
       </svg>
       Test Customer
+    </button>
+    <button class="nav-btn" data-view="calendar" onclick="switchView('calendar', this)">
+      <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+        <rect x="1" y="3" width="14" height="12" rx="1.5"/>
+        <path d="M1 7h14M5 1v4M11 1v4" stroke-linecap="round"/>
+      </svg>
+      Calendar
+      <span class="nav-badge" id="cal-badge"></span>
     </button>
     <button class="nav-btn" data-view="kb" onclick="switchView('kb', this)">
       <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -1066,7 +1232,78 @@ Please cancel at least 24 hours in advance." style="background:var(--void);borde
     </div>
   </div>
 
+
+  <!-- Calendar -->
+  <div class="view" id="view-calendar">
+    <div class="cal-topbar">
+      <div class="cal-nav-group">
+        <button class="cal-nav-btn" onclick="calNav(-1)">&#8249;</button>
+        <button class="cal-today-btn" onclick="calToday()">Today</button>
+        <button class="cal-nav-btn" onclick="calNav(1)">&#8250;</button>
+      </div>
+      <div class="cal-title" id="cal-title">—</div>
+      <div class="cal-view-group">
+        <button class="cal-view-btn active" data-v="month" onclick="setCalView('month')">Month</button>
+        <button class="cal-view-btn" data-v="week" onclick="setCalView('week')">Week</button>
+        <button class="cal-view-btn" data-v="day" onclick="setCalView('day')">Day</button>
+      </div>
+      <button class="cal-add-btn" onclick="openNewApptModal()">+ Add Appointment</button>
+    </div>
+    <div id="cal-body" style="flex:1;overflow:hidden;display:flex;flex-direction:column"></div>
+  </div>
+
 </main>
+
+<!-- Appointment Modal -->
+<div id="appt-modal-overlay" class="modal-overlay" style="display:none" onclick="if(event.target===this)closeApptModal()">
+  <div class="modal">
+    <div class="modal-title">
+      <span id="appt-modal-title">New Appointment</span>
+      <div style="display:flex;align-items:center;gap:8px">
+        <span class="bot-badge" id="appt-bot-badge" style="display:none">🤖 Bot Booked</span>
+        <button class="modal-close" onclick="closeApptModal()">✕</button>
+      </div>
+    </div>
+    <div class="modal-grid">
+      <div class="modal-field full">
+        <label>Customer Name</label>
+        <input type="text" id="appt-name" placeholder="Full name">
+      </div>
+      <div class="modal-field">
+        <label>Phone</label>
+        <input type="text" id="appt-phone" placeholder="639171234567">
+      </div>
+      <div class="modal-field">
+        <label>Service</label>
+        <input type="text" id="appt-service" placeholder="e.g. Haircut">
+      </div>
+      <div class="modal-field">
+        <label>Date</label>
+        <input type="date" id="appt-date">
+      </div>
+      <div class="modal-field">
+        <label>Time</label>
+        <input type="time" id="appt-time">
+      </div>
+      <div class="modal-field full">
+        <label>Location</label>
+        <input type="text" id="appt-location" placeholder="Address or 'In-store'">
+      </div>
+      <div class="modal-field">
+        <label>Price / Estimate</label>
+        <input type="text" id="appt-price" placeholder="$20">
+      </div>
+      <div class="modal-field full">
+        <label>Notes</label>
+        <textarea id="appt-notes" rows="2" placeholder="Any additional notes…" style="resize:vertical"></textarea>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-modal-save" onclick="saveAppt()">Save</button>
+      <button class="btn-modal-delete" id="appt-delete-btn" onclick="deleteAppt()" style="display:none">Delete</button>
+    </div>
+  </div>
+</div>
 
 <!-- Toast -->
 <div id="toast"></div>
@@ -1081,6 +1318,7 @@ function switchView(name, btn) {
   if (name === 'chat') loadInstructions();
   if (name === 'settings') loadModels();
   if (name === 'kb') loadKBView();
+  if (name === 'calendar') loadCalendarAppointments();
 }
 
 // ── Toast ───────────────────────────────────────────────────────────────────
@@ -1601,6 +1839,292 @@ async function dismissPending(idx) {
 
 // Poll pending count every 10s
 setInterval(loadPendingItems, 10000);
+
+// ── Calendar ────────────────────────────────────────────────────────────────
+let calView = 'month';
+let calDate = new Date();
+let appointments = [];
+let editingApptId = null;
+
+async function loadCalendarAppointments() {
+  try {
+    const res = await fetch('/admin/appointments');
+    appointments = await res.json();
+  } catch(e) { appointments = []; }
+  renderCalendar();
+}
+
+function calNav(dir) {
+  if (calView === 'month') {
+    calDate = new Date(calDate.getFullYear(), calDate.getMonth() + dir, 1);
+  } else if (calView === 'week') {
+    const d = new Date(calDate);
+    d.setDate(d.getDate() + dir * 7);
+    calDate = d;
+  } else {
+    const d = new Date(calDate);
+    d.setDate(d.getDate() + dir);
+    calDate = d;
+  }
+  renderCalendar();
+}
+
+function calToday() { calDate = new Date(); renderCalendar(); }
+
+function setCalView(v) {
+  calView = v;
+  document.querySelectorAll('.cal-view-btn').forEach(b => b.classList.toggle('active', b.dataset.v === v));
+  renderCalendar();
+}
+
+function toDateStr(d) {
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+
+function apptsByDate(ds) { return appointments.filter(a => a.date === ds); }
+
+function renderCalendar() {
+  const body = document.getElementById('cal-body');
+  if (!body) return;
+  body.innerHTML = '';
+  // Update title
+  const titleEl = document.getElementById('cal-title');
+  if (calView === 'month') {
+    titleEl.textContent = calDate.toLocaleDateString('default', { month: 'long', year: 'numeric' });
+  } else if (calView === 'week') {
+    const start = new Date(calDate);
+    start.setDate(calDate.getDate() - calDate.getDay());
+    const end = new Date(start);
+    end.setDate(start.getDate() + 6);
+    titleEl.textContent = start.toLocaleDateString('default', { month: 'short', day: 'numeric' }) +
+      ' – ' + end.toLocaleDateString('default', { month: 'short', day: 'numeric', year: 'numeric' });
+  } else {
+    titleEl.textContent = calDate.toLocaleDateString('default', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+  }
+  if (calView === 'month') renderMonth(body);
+  else renderWeekDay(body);
+}
+
+function renderMonth(body) {
+  const today = toDateStr(new Date());
+  const firstDay = new Date(calDate.getFullYear(), calDate.getMonth(), 1);
+  const lastDay = new Date(calDate.getFullYear(), calDate.getMonth() + 1, 0);
+  const grid = document.createElement('div');
+  grid.className = 'cal-month';
+
+  const dowRow = document.createElement('div');
+  dowRow.className = 'cal-dow-header';
+  ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].forEach(d => {
+    const c = document.createElement('div');
+    c.className = 'cal-dow';
+    c.textContent = d;
+    dowRow.appendChild(c);
+  });
+  grid.appendChild(dowRow);
+
+  const monthGrid = document.createElement('div');
+  monthGrid.className = 'cal-month-grid';
+  const startPad = firstDay.getDay();
+  const total = Math.ceil((startPad + lastDay.getDate()) / 7) * 7;
+
+  for (let i = 0; i < total; i++) {
+    const d = new Date(firstDay);
+    d.setDate(1 - startPad + i);
+    const ds = toDateStr(d);
+    const inMonth = d.getMonth() === calDate.getMonth();
+    const isToday = ds === today;
+
+    const cell = document.createElement('div');
+    cell.className = 'cal-day' + (inMonth ? '' : ' other-month') + (isToday ? ' today' : '');
+    cell.onclick = () => openNewApptModal(ds);
+
+    const num = document.createElement('div');
+    num.className = 'cal-day-num';
+    num.textContent = d.getDate();
+    cell.appendChild(num);
+
+    const dayAppts = apptsByDate(ds);
+    dayAppts.slice(0, 3).forEach(a => {
+      const tag = document.createElement('div');
+      tag.className = 'cal-appt-tag' + (a.bookedByBot ? ' bot' : '');
+      tag.textContent = (a.time ? a.time + ' ' : '') + (a.customerName || a.service || 'Appt');
+      tag.onclick = e => { e.stopPropagation(); openEditApptModal(a.id); };
+      cell.appendChild(tag);
+    });
+    if (dayAppts.length > 3) {
+      const more = document.createElement('div');
+      more.className = 'cal-more';
+      more.textContent = '+' + (dayAppts.length - 3) + ' more';
+      more.onclick = e => e.stopPropagation();
+      cell.appendChild(more);
+    }
+    monthGrid.appendChild(cell);
+  }
+  grid.appendChild(monthGrid);
+  body.appendChild(grid);
+}
+
+function renderWeekDay(body) {
+  const today = toDateStr(new Date());
+  const days = [];
+  if (calView === 'week') {
+    const start = new Date(calDate);
+    start.setDate(calDate.getDate() - calDate.getDay());
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(start);
+      d.setDate(start.getDate() + i);
+      days.push(d);
+    }
+  } else {
+    days.push(new Date(calDate));
+  }
+
+  const container = document.createElement('div');
+  container.className = 'cal-week';
+
+  // Column header
+  const header = document.createElement('div');
+  header.className = 'cal-week-header';
+  header.style.gridTemplateColumns = '52px repeat(' + days.length + ', 1fr)';
+  const spacer = document.createElement('div');
+  spacer.style.borderRight = '1px solid var(--border)';
+  header.appendChild(spacer);
+  days.forEach(d => {
+    const ds = toDateStr(d);
+    const head = document.createElement('div');
+    head.className = 'cal-week-col-head' + (ds === today ? ' today' : '');
+    head.innerHTML = '<span class="dow">' + d.toLocaleDateString('default', { weekday: 'short' }).toUpperCase() + '</span>' +
+      '<span class="dnum">' + d.getDate() + '</span>';
+    header.appendChild(head);
+  });
+  container.appendChild(header);
+
+  // Time grid
+  const timeGrid = document.createElement('div');
+  timeGrid.className = 'cal-time-grid';
+
+  const labels = document.createElement('div');
+  labels.className = 'cal-time-labels';
+  for (let h = 0; h < 24; h++) {
+    const lbl = document.createElement('div');
+    lbl.className = 'cal-time-label';
+    lbl.textContent = h === 0 ? '' : h < 12 ? h + 'am' : h === 12 ? '12pm' : (h-12) + 'pm';
+    labels.appendChild(lbl);
+  }
+  timeGrid.appendChild(labels);
+
+  const dayCols = document.createElement('div');
+  dayCols.className = 'cal-day-cols';
+  dayCols.style.gridTemplateColumns = 'repeat(' + days.length + ', 1fr)';
+
+  days.forEach(d => {
+    const ds = toDateStr(d);
+    const col = document.createElement('div');
+    col.className = 'cal-day-col';
+    for (let h = 0; h < 24; h++) {
+      const line = document.createElement('div');
+      line.className = 'cal-hour-line';
+      const hCopy = h;
+      line.onclick = () => openNewApptModal(ds, String(hCopy).padStart(2,'0') + ':00');
+      col.appendChild(line);
+    }
+    apptsByDate(ds).forEach(a => {
+      if (!a.time) return;
+      const parts = a.time.split(':');
+      const topPx = (parseInt(parts[0])||0) * 60 + (parseInt(parts[1])||0);
+      const el = document.createElement('div');
+      el.className = 'cal-time-appt' + (a.bookedByBot ? ' bot' : '');
+      el.style.top = topPx + 'px';
+      el.style.height = '55px';
+      el.innerHTML = '<div class="appt-name">' + escHtml(a.customerName || 'Appointment') + '</div>' +
+        '<div class="appt-svc">' + escHtml((a.time||'') + (a.service ? ' · ' + a.service : '')) + '</div>';
+      el.onclick = e => { e.stopPropagation(); openEditApptModal(a.id); };
+      col.appendChild(el);
+    });
+    dayCols.appendChild(col);
+  });
+
+  timeGrid.appendChild(dayCols);
+  container.appendChild(timeGrid);
+  body.appendChild(container);
+}
+
+// ── Appointment modal ────────────────────────────────────────────────────────
+function openNewApptModal(ds, time) {
+  editingApptId = null;
+  document.getElementById('appt-modal-title').textContent = 'New Appointment';
+  document.getElementById('appt-delete-btn').style.display = 'none';
+  document.getElementById('appt-bot-badge').style.display = 'none';
+  ['appt-name','appt-phone','appt-service','appt-date','appt-time','appt-location','appt-price','appt-notes']
+    .forEach(id => { document.getElementById(id).value = ''; });
+  if (ds) document.getElementById('appt-date').value = ds;
+  if (time) document.getElementById('appt-time').value = time;
+  document.getElementById('appt-modal-overlay').style.display = 'flex';
+  setTimeout(() => document.getElementById('appt-name').focus(), 50);
+}
+
+function openEditApptModal(id) {
+  const a = appointments.find(x => x.id === id);
+  if (!a) return;
+  editingApptId = id;
+  document.getElementById('appt-modal-title').textContent = 'Edit Appointment';
+  document.getElementById('appt-delete-btn').style.display = '';
+  document.getElementById('appt-bot-badge').style.display = a.bookedByBot ? '' : 'none';
+  document.getElementById('appt-name').value = a.customerName || '';
+  document.getElementById('appt-phone').value = a.phone || '';
+  document.getElementById('appt-service').value = a.service || '';
+  document.getElementById('appt-date').value = a.date || '';
+  document.getElementById('appt-time').value = a.time || '';
+  document.getElementById('appt-location').value = a.location || '';
+  document.getElementById('appt-price').value = a.price || '';
+  document.getElementById('appt-notes').value = a.notes || '';
+  document.getElementById('appt-modal-overlay').style.display = 'flex';
+}
+
+function closeApptModal() {
+  document.getElementById('appt-modal-overlay').style.display = 'none';
+}
+
+async function saveAppt() {
+  const data = {
+    customerName: document.getElementById('appt-name').value.trim(),
+    phone: document.getElementById('appt-phone').value.trim(),
+    service: document.getElementById('appt-service').value.trim(),
+    date: document.getElementById('appt-date').value,
+    time: document.getElementById('appt-time').value,
+    location: document.getElementById('appt-location').value.trim(),
+    price: document.getElementById('appt-price').value.trim(),
+    notes: document.getElementById('appt-notes').value.trim()
+  };
+  try {
+    if (editingApptId) {
+      await fetch('/admin/appointments/' + editingApptId, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+      });
+      toast('Appointment updated');
+    } else {
+      await fetch('/admin/appointments', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+      });
+      toast('Appointment added');
+    }
+    closeApptModal();
+    loadCalendarAppointments();
+  } catch(e) { toast('Failed: ' + e.message, true); }
+}
+
+async function deleteAppt() {
+  if (!editingApptId) return;
+  if (!confirm('Delete this appointment?')) return;
+  try {
+    await fetch('/admin/appointments/' + editingApptId, { method: 'DELETE' });
+    toast('Appointment deleted');
+    closeApptModal();
+    loadCalendarAppointments();
+  } catch(e) { toast('Failed: ' + e.message, true); }
+}
 
 // ── Init ────────────────────────────────────────────────────────────────────
 async function checkForUpdate() {
