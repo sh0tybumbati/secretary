@@ -1,13 +1,102 @@
 require("dotenv").config();
 const express = require("express");
 const axios = require("axios");
+const fs = require("fs");
+const path = require("path");
+const { exec } = require("child_process");
 
 const app = express();
 app.use(express.json());
+app.use(express.static(path.join(__dirname, "public")));
 
-// ── In-memory conversation store (per phone number) ──────────────────────────
+// ── Auto-update (binary only) ─────────────────────────────────────────────────
+const REPO = "Sh0tybumbati/secretary";
+let currentBuild = 0;
+try { currentBuild = require("./version.json").build; } catch (_) {}
+let updateReady = null; // { build, path } when download is complete
+
+function applyPendingUpdate() {
+  const pending = process.execPath + ".new";
+  if (!fs.existsSync(pending)) return;
+  console.log("🔄 Applying update...");
+  if (process.platform === "win32") {
+    const bat = path.join(path.dirname(process.execPath), "_update.bat");
+    fs.writeFileSync(bat,
+      `@echo off\r\ntimeout /t 2 /nobreak >nul\r\nmove /y "${pending}" "${process.execPath}"\r\nstart "" "${process.execPath}"\r\ndel "%~f0"\r\n`
+    );
+    const { spawn } = require("child_process");
+    spawn("cmd.exe", ["/c", bat], { detached: true, stdio: "ignore" }).unref();
+  } else {
+    fs.renameSync(pending, process.execPath);
+    fs.chmodSync(process.execPath, 0o755);
+    require("child_process").spawn(process.execPath, [], { detached: true, stdio: "inherit" }).unref();
+  }
+  process.exit(0);
+}
+
+async function checkForUpdates() {
+  if (!process.pkg) return; // dev mode — skip
+  try {
+    const { data } = await axios.get(
+      `https://api.github.com/repos/${REPO}/releases/latest`,
+      { headers: { "User-Agent": "secretary-bot" }, timeout: 10000 }
+    );
+    const latestBuild = parseInt(data.tag_name.replace("build-", ""), 10);
+    if (!latestBuild || latestBuild <= currentBuild) return;
+    console.log(`📦 Update available: build ${latestBuild} (you have build ${currentBuild || "dev"})`);
+
+    const assetName = process.platform === "win32" ? "secretary.exe" : "secretary-linux";
+    const asset = data.assets.find((a) => a.name === assetName);
+    if (!asset) return;
+
+    const dest = process.execPath + ".new";
+    const writer = fs.createWriteStream(dest);
+    const dl = await axios.get(asset.browser_download_url, { responseType: "stream", timeout: 300000 });
+    dl.data.pipe(writer);
+    await new Promise((resolve, reject) => { writer.on("finish", resolve); writer.on("error", reject); });
+    fs.chmodSync(dest, 0o755);
+
+    updateReady = { build: latestBuild };
+    console.log(`✅ Update downloaded — restart to apply (build ${latestBuild})`);
+  } catch (err) {
+    console.log("Update check failed:", err.message);
+  }
+}
+
+app.get("/admin/update", (req, res) => res.json({
+  currentBuild,
+  updateReady: updateReady ? updateReady.build : null,
+}));
+
+// ── Knowledge base ───────────────────────────────────────────────────────────
+const KB_FILE = path.join(process.cwd(), "knowledge-base.md");
+const PENDING_KB_FILE = path.join(process.cwd(), "pending-kb.json");
+
+function loadKB() {
+  try { return fs.readFileSync(KB_FILE, "utf8").trim(); } catch (_) { return ""; }
+}
+
+function loadPending() {
+  try { return JSON.parse(fs.readFileSync(PENDING_KB_FILE, "utf8")); } catch (_) { return []; }
+}
+
+function savePending(items) {
+  fs.writeFileSync(PENDING_KB_FILE, JSON.stringify(items, null, 2));
+}
+
+// ── Activity log (last 100 entries) ──────────────────────────────────────────
+const activityLog = [];
+function logActivity(entry) {
+  activityLog.unshift({ ...entry, timestamp: new Date().toISOString() });
+  if (activityLog.length > 100) activityLog.pop();
+}
+
+// ── Boss instructions — injected into every customer conversation ─────────────
+const bossInstructions = [];
+
+// ── Customer session store ────────────────────────────────────────────────────
 const sessions = {};
-const SESSION_TIMEOUT_MS = 30 * 60 * 1000; // 30 min idle = fresh session
+const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
 
 function getSession(phone) {
   const now = Date.now();
@@ -18,8 +107,9 @@ function getSession(phone) {
   return sessions[phone];
 }
 
-// ── System prompt — edit this to match the business ─────────────────────────
-const SYSTEM_PROMPT = `You are a professional virtual secretary for ${process.env.BUSINESS_NAME || "the business"}.
+// ── System prompts ────────────────────────────────────────────────────────────
+function getCustomerSystemPrompt() {
+  let prompt = `You are a professional virtual secretary for ${process.env.BUSINESS_NAME || "the business"}.
 
 YOUR ROLE:
 - Help customers book, reschedule, or cancel appointments
@@ -29,7 +119,7 @@ YOUR ROLE:
 - Escalate to a human when the customer is upset or the issue is complex
 
 SERVICES OFFERED:
-${process.env.SERVICES || "- Please update SERVICES in your .env file"}
+${process.env.SERVICES || "- Please update SERVICES in settings"}
 
 BUSINESS HOURS:
 ${process.env.BUSINESS_HOURS || "Monday–Saturday, 9AM–6PM"}
@@ -57,27 +147,56 @@ IMPORTANT:
 - Never discuss competitor pricing
 - Never share other customers' information`;
 
-// ── Call LM Studio ───────────────────────────────────────────────────────────
-async function callLMStudio(history) {
+  if (bossInstructions.length > 0) {
+    prompt += `\n\nADDITIONAL INSTRUCTIONS FROM BUSINESS OWNER:\n${bossInstructions.map((inst, i) => `${i + 1}. ${inst}`).join("\n")}`;
+  }
+
+  const kb = loadKB();
+  if (kb) {
+    prompt += `\n\nKNOWLEDGE BASE:\n${kb}`;
+    if (process.env.STRICT_MODE === "true") {
+      prompt += `\n\nSTRICT MODE: You may ONLY answer questions covered in the knowledge base above. If a customer asks something not addressed there, do not guess or make up an answer — tell them you'll connect them with the team and add [ESCALATE] at the end of your reply.`;
+    }
+  }
+
+  return prompt;
+}
+
+function getBossSystemPrompt() {
+  return `You are an AI assistant managing a WhatsApp secretary bot for ${process.env.BUSINESS_NAME || "the business"}.
+You are speaking directly with the business owner — they are your boss, not a customer.
+
+Be direct, honest, and helpful. You can:
+- Accept new instructions or policies that will apply to all future customer conversations
+- Answer questions about how you are currently configured
+- Discuss specific customer situations and how to handle them
+- Be updated on services, pricing, schedules, or anything business-related
+
+When the owner gives you an instruction to apply to customer interactions, acknowledge it clearly and confirm it will be saved.
+
+Current active instructions from the owner:
+${bossInstructions.length > 0 ? bossInstructions.map((i, n) => `${n + 1}. ${i}`).join("\n") : "(none yet)"}`;
+}
+
+// ── LLM call ──────────────────────────────────────────────────────────────────
+async function callLLM(messages, maxTokens = 300) {
   const response = await axios.post(
     `${process.env.LM_STUDIO_URL || "http://localhost:1234"}/v1/chat/completions`,
     {
       model: process.env.LM_MODEL || "local-model",
-      messages: [{ role: "system", content: SYSTEM_PROMPT }, ...history],
+      messages,
       temperature: 0.7,
-      max_tokens: 300, // Keep replies WhatsApp-length
+      max_tokens: maxTokens,
       stream: false,
     },
-    { timeout: 60000 } // 60s timeout for slower hardware
+    { timeout: 60000 }
   );
   return response.data.choices[0].message.content.trim();
 }
 
-// ── Send WhatsApp message via Meta Cloud API ─────────────────────────────────
+// ── WhatsApp send ─────────────────────────────────────────────────────────────
 async function sendWhatsApp(to, text) {
-  // Strip internal [ESCALATE] tag before sending
   const cleanText = text.replace(/\[ESCALATE\]/gi, "").trim();
-
   await axios.post(
     `https://graph.facebook.com/v19.0/${process.env.WHATSAPP_PHONE_ID}/messages`,
     {
@@ -86,26 +205,190 @@ async function sendWhatsApp(to, text) {
       type: "text",
       text: { body: cleanText },
     },
-    {
-      headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}` },
-    }
+    { headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}` } }
   );
   return cleanText;
 }
 
-// ── Notify owner if escalation triggered ────────────────────────────────────
 async function notifyEscalation(customerPhone, lastMessage) {
   if (!process.env.OWNER_PHONE) return;
   const alert = `⚠️ ESCALATION NEEDED\nCustomer: ${customerPhone}\nLast message: "${lastMessage}"\n\nPlease follow up directly.`;
   await sendWhatsApp(process.env.OWNER_PHONE, alert);
 }
 
-// ── Webhook verification (Meta requirement) ──────────────────────────────────
+// ── Admin routes ──────────────────────────────────────────────────────────────
+
+app.get("/admin/logs", (req, res) => res.json(activityLog));
+
+app.post("/admin/reply", async (req, res) => {
+  const { to, message } = req.body;
+  if (!to || !message?.trim()) return res.status(400).json({ error: "to and message required" });
+  try {
+    await sendWhatsApp(to, message);
+    // Add to session so the bot has context if the customer replies
+    const session = getSession(to);
+    session.history.push({ role: "assistant", content: message });
+    logActivity({ type: "owner-reply", phone: to, reply: message });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ── Knowledge base routes ─────────────────────────────────────────────────────
+app.get("/admin/kb", (req, res) => {
+  res.json({ content: loadKB(), strictMode: process.env.STRICT_MODE === "true" });
+});
+
+app.post("/admin/kb", (req, res) => {
+  const { content, strictMode } = req.body;
+  fs.writeFileSync(KB_FILE, content || "");
+  process.env.STRICT_MODE = strictMode ? "true" : "false";
+  const envPath = path.join(process.cwd(), ".env");
+  try {
+    let env = fs.readFileSync(envPath, "utf8");
+    if (/^STRICT_MODE=/m.test(env)) {
+      env = env.replace(/^STRICT_MODE=.*/m, `STRICT_MODE=${process.env.STRICT_MODE}`);
+    } else {
+      env += `\nSTRICT_MODE=${process.env.STRICT_MODE}`;
+    }
+    fs.writeFileSync(envPath, env);
+  } catch (_) {}
+  res.json({ ok: true });
+});
+
+app.get("/admin/kb/pending", (req, res) => {
+  const items = loadPending();
+  res.json({ items, count: items.length });
+});
+
+app.post("/admin/kb/pending/:index/resolve", (req, res) => {
+  const { answer } = req.body;
+  const items = loadPending();
+  const idx = parseInt(req.params.index);
+  if (idx < 0 || idx >= items.length) return res.status(404).json({ error: "not found" });
+  const item = items[idx];
+  const entry = `\n\n**Q: ${item.question}**\n${answer}`;
+  fs.appendFileSync(KB_FILE, entry);
+  items.splice(idx, 1);
+  savePending(items);
+  res.json({ ok: true });
+});
+
+app.delete("/admin/kb/pending/:index", (req, res) => {
+  const items = loadPending();
+  const idx = parseInt(req.params.index);
+  if (idx < 0 || idx >= items.length) return res.status(404).json({ error: "not found" });
+  items.splice(idx, 1);
+  savePending(items);
+  res.json({ ok: true });
+});
+
+app.get("/admin/instructions", (req, res) => res.json({ instructions: bossInstructions }));
+
+app.post("/admin/instructions", (req, res) => {
+  const { instruction } = req.body;
+  if (!instruction?.trim()) return res.status(400).json({ error: "instruction required" });
+  bossInstructions.push(instruction.trim());
+  res.json({ ok: true, count: bossInstructions.length });
+});
+
+app.delete("/admin/instructions/:index", (req, res) => {
+  const idx = parseInt(req.params.index);
+  if (idx >= 0 && idx < bossInstructions.length) {
+    bossInstructions.splice(idx, 1);
+    res.json({ ok: true });
+  } else {
+    res.status(404).json({ error: "not found" });
+  }
+});
+
+// Boss chat keeps its own conversation history
+const bossHistory = [];
+
+app.post("/admin/chat", async (req, res) => {
+  const { message } = req.body;
+  if (!message?.trim()) return res.status(400).json({ error: "message required" });
+
+  bossHistory.push({ role: "user", content: message });
+  if (bossHistory.length > 30) bossHistory.splice(0, bossHistory.length - 30);
+
+  try {
+    const reply = await callLLM(
+      [{ role: "system", content: getBossSystemPrompt() }, ...bossHistory],
+      500
+    );
+    bossHistory.push({ role: "assistant", content: reply });
+
+    // Auto-detect if the message is an instruction to save
+    const isInstruction = /^(from now on|always|never|don't|do not|make sure|when a customer|if a customer|tell customers|stop|start|add|remove|change|update)/i.test(message.trim());
+    if (isInstruction) {
+      bossInstructions.push(message.trim());
+    }
+
+    res.json({ reply, instructionSaved: isInstruction });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get("/admin/models", async (req, res) => {
+  const baseUrl = process.env.LM_STUDIO_URL || "http://localhost:1234";
+  try {
+    // Try Ollama's /api/ps first — returns only currently loaded/running models
+    const ps = await axios.get(`${baseUrl}/api/ps`, { timeout: 3000 });
+    const running = (ps.data.models || []).map((m) => m.name || m.model);
+    if (running.length > 0) {
+      return res.json({ models: running, source: "running" });
+    }
+  } catch (_) {}
+  try {
+    // Fall back to OpenAI-compatible /v1/models (all installed — LM Studio + Ollama)
+    const all = await axios.get(`${baseUrl}/v1/models`, { timeout: 5000 });
+    const models = all.data.data.map((m) => m.id);
+    return res.json({ models, source: "installed" });
+  } catch (err) {
+    res.json({ models: [], error: err.message });
+  }
+});
+
+app.get("/admin/settings", (req, res) => {
+  res.json({
+    LM_STUDIO_URL: process.env.LM_STUDIO_URL || "http://localhost:1234",
+    LM_MODEL: process.env.LM_MODEL || "local-model",
+    WHATSAPP_TOKEN: process.env.WHATSAPP_TOKEN || "",
+    WHATSAPP_PHONE_ID: process.env.WHATSAPP_PHONE_ID || "",
+    VERIFY_TOKEN: process.env.VERIFY_TOKEN || "",
+    OWNER_PHONE: process.env.OWNER_PHONE || "",
+    BUSINESS_NAME: process.env.BUSINESS_NAME || "",
+    SERVICES: process.env.SERVICES || "",
+    BUSINESS_HOURS: process.env.BUSINESS_HOURS || "",
+    PORT: process.env.PORT || "3000",
+  });
+});
+
+app.post("/admin/settings", (req, res) => {
+  const settings = req.body;
+  const envPath = path.join(process.cwd(), ".env");
+
+  const lines = Object.entries(settings).map(([k, v]) => {
+    if (String(v).includes("\n")) {
+      return `${k}="${String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n")}"`;
+    }
+    return `${k}=${v}`;
+  });
+
+  fs.writeFileSync(envPath, lines.join("\n") + "\n");
+  Object.entries(settings).forEach(([k, v]) => { process.env[k] = String(v); });
+
+  res.json({ ok: true, message: "Settings saved. Restart required to apply port changes." });
+});
+
+// ── WhatsApp webhook verification ─────────────────────────────────────────────
 app.get("/webhook", (req, res) => {
   const mode = req.query["hub.mode"];
   const token = req.query["hub.verify_token"];
   const challenge = req.query["hub.challenge"];
-
   if (mode === "subscribe" && token === process.env.VERIFY_TOKEN) {
     console.log("✅ Webhook verified");
     res.status(200).send(challenge);
@@ -114,61 +397,106 @@ app.get("/webhook", (req, res) => {
   }
 });
 
-// ── Incoming message handler ─────────────────────────────────────────────────
+// ── Incoming WhatsApp message ─────────────────────────────────────────────────
 app.post("/webhook", async (req, res) => {
-  res.sendStatus(200); // Acknowledge immediately (Meta requires fast response)
-
+  res.sendStatus(200);
   try {
     const entry = req.body?.entry?.[0];
     const changes = entry?.changes?.[0]?.value;
     const message = changes?.messages?.[0];
-
-    if (!message || message.type !== "text") return; // Ignore non-text for now
+    if (!message || message.type !== "text") return;
 
     const from = message.from;
     const incomingText = message.text.body;
-
     console.log(`📨 [${from}]: ${incomingText}`);
 
-    // Build conversation history
     const session = getSession(from);
     session.history.push({ role: "user", content: incomingText });
+    if (session.history.length > 20) session.history = session.history.slice(-20);
 
-    // Keep history to last 20 messages to avoid token bloat
-    if (session.history.length > 20) {
-      session.history = session.history.slice(-20);
-    }
-
-    // Get AI reply
-    const aiReply = await callLMStudio(session.history);
+    const aiReply = await callLLM([
+      { role: "system", content: getCustomerSystemPrompt() },
+      ...session.history,
+    ]);
     session.history.push({ role: "assistant", content: aiReply });
 
     console.log(`🤖 Reply to [${from}]: ${aiReply}`);
 
-    // Check for escalation flag
     const needsEscalation = /\[ESCALATE\]/i.test(aiReply);
+    const cleanReply = aiReply.replace(/\[ESCALATE\]/gi, "").trim();
 
-    // Send reply
-    await sendWhatsApp(from, aiReply);
+    logActivity({ type: "message", phone: from, incomingText, reply: cleanReply, escalated: needsEscalation });
 
-    // Notify owner if needed
     if (needsEscalation) {
       console.log(`🚨 Escalation triggered for ${from}`);
-      await notifyEscalation(from, incomingText);
+      const pending = loadPending();
+      pending.push({ question: incomingText, phone: from, timestamp: new Date().toISOString() });
+      savePending(pending);
+    }
+
+    try {
+      await sendWhatsApp(from, aiReply);
+      if (needsEscalation) await notifyEscalation(from, incomingText);
+    } catch (err) {
+      console.error("❌ WhatsApp send failed:", err.message);
     }
   } catch (err) {
     console.error("❌ Error handling message:", err.message);
   }
 });
 
-// ── Health check ─────────────────────────────────────────────────────────────
 app.get("/health", (req, res) => {
   res.json({ status: "ok", sessions: Object.keys(sessions).length });
 });
 
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
-  console.log(`\n🚀 Secretary bot running on port ${PORT}`);
-  console.log(`📡 LM Studio: ${process.env.LM_STUDIO_URL || "http://localhost:1234"}`);
-  console.log(`💼 Business: ${process.env.BUSINESS_NAME || "(not set)"}\n`);
-});
+// ── Start ─────────────────────────────────────────────────────────────────────
+applyPendingUpdate();
+
+const PORT = process.env.PORT || 47821;
+const url = `http://localhost:${PORT}`;
+
+function openBrowser() {
+  const cmd = process.platform === "win32" ? `start ${url}` : `xdg-open ${url}`;
+  exec(cmd, (err) => { if (err) console.log(`Open ${url} in your browser`); });
+}
+
+function killPort(port) {
+  return new Promise((resolve) => {
+    const cmd = process.platform === "win32"
+      ? `FOR /F "tokens=5" %P IN ('netstat -ano ^| findstr :${port} ^| findstr LISTENING') DO taskkill /PID %P /F`
+      : `lsof -ti:${port} | xargs kill -9`;
+    exec(cmd, () => setTimeout(resolve, 1000));
+  });
+}
+
+function startServer() {
+  app.listen(PORT, () => {
+    console.log(`\n🚀 Secretary bot running on port ${PORT}`);
+    console.log(`📡 LM Studio: ${process.env.LM_STUDIO_URL || "http://localhost:1234"}`);
+    console.log(`💼 Business: ${process.env.BUSINESS_NAME || "(not set)"}`);
+    console.log(`🖥️  Admin panel: ${url}\n`);
+    openBrowser();
+    checkForUpdates();
+  }).on("error", (err) => {
+    console.error(err.code === "EADDRINUSE" ? `Port ${PORT} still in use — try restarting` : err.message);
+    process.exit(1);
+  });
+}
+
+axios.get(`${url}/health`, { timeout: 2000 })
+  .then(() => {
+    console.log(`✅ Secretary already running — opening dashboard`);
+    openBrowser();
+    process.exit(0);
+  })
+  .catch(async (err) => {
+    if (err.code === "ECONNREFUSED") {
+      // Port is free — start normally
+      startServer();
+    } else {
+      // Something on the port but unresponsive — kill and relaunch
+      console.log(`⚠️  Unresponsive instance detected — restarting...`);
+      await killPort(PORT);
+      startServer();
+    }
+  });

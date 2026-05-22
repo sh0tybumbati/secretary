@@ -22,6 +22,9 @@ jobs:
       - name: Install dependencies
         run: npm install
 
+      - name: Write version file
+        run: echo '{"build":${{ github.run_number }}}' > version.json
+
       - name: Build binaries
         run: |
           npx @yao-pkg/pkg . --target node18-win-x64 --output dist/secretary.exe
