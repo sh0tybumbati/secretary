@@ -205,8 +205,15 @@ Be direct, honest, and helpful. You can:
 
 When the owner gives you a behavioural instruction (e.g. "always ask for their email", "never mention X"), acknowledge it and confirm it will be saved.
 
-When the owner asks you to add something to the knowledge base (e.g. "add this to the KB", "remember our prices are X", "save this"), include the content to add at the very end of your reply using this exact format on a new line:
+When the owner asks you to add something NEW to the knowledge base, append it using:
 [ADD_KB: the content to add]
+
+When the owner asks you to update, correct, or change something already in the knowledge base (or if new info conflicts with existing content), rewrite the entire KB with the conflict resolved using:
+[REPLACE_KB: the full updated knowledge base content]
+
+Current knowledge base:
+${loadKB() || "(empty)"}
+
 
 Current active instructions:
 ${bossInstructions.length > 0 ? bossInstructions.map((i, n) => `${n + 1}. ${i}`).join("\n") : "(none yet)"}`;
@@ -352,12 +359,19 @@ app.post("/admin/chat", async (req, res) => {
   try {
     let reply = await callLLM(
       [{ role: "system", content: getBossSystemPrompt() }, ...bossHistory],
-      500
+      1000
     );
     bossHistory.push({ role: "assistant", content: reply });
 
-    // Extract and apply any [ADD_KB: ...] tag
+    // Handle [REPLACE_KB: ...] — full rewrite (used when resolving conflicts)
     let kbAdded = false;
+    reply = reply.replace(/\[REPLACE_KB:\s*([\s\S]*?)\]/gi, (_, content) => {
+      fs.writeFileSync(KB_FILE, content.trim());
+      kbAdded = true;
+      return "";
+    }).trim();
+
+    // Handle [ADD_KB: ...] — append new content
     reply = reply.replace(/\[ADD_KB:\s*([\s\S]*?)\]/gi, (_, entry) => {
       fs.appendFileSync(KB_FILE, `\n\n${entry.trim()}`);
       kbAdded = true;
