@@ -261,6 +261,46 @@ async function notifyEscalation(customerPhone, lastMessage) {
 
 app.get("/admin/logs", (req, res) => res.json(activityLog));
 
+// ── Customer simulation ───────────────────────────────────────────────────────
+const PREVIEW_PHONE = "__preview__";
+
+app.post("/admin/simulate", async (req, res) => {
+  const { message } = req.body;
+  if (!message?.trim()) return res.status(400).json({ error: "message required" });
+
+  const session = getSession(PREVIEW_PHONE);
+  session.history.push({ role: "user", content: message });
+  if (session.history.length > 20) session.history = session.history.slice(-20);
+
+  try {
+    const aiReply = await callLLM([
+      { role: "system", content: getCustomerSystemPrompt() },
+      ...session.history,
+    ]);
+    session.history.push({ role: "assistant", content: aiReply });
+
+    const needsEscalation = /\[ESCALATE\]/i.test(aiReply);
+    const cleanReply = aiReply.replace(/\[ESCALATE\]/gi, "").trim();
+
+    logActivity({ type: "message", phone: "preview", incomingText: message, reply: cleanReply, escalated: needsEscalation });
+
+    if (needsEscalation) {
+      const pending = loadPending();
+      pending.push({ question: message, phone: "preview", timestamp: new Date().toISOString() });
+      savePending(pending);
+    }
+
+    res.json({ reply: cleanReply, escalated: needsEscalation });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post("/admin/simulate/reset", (req, res) => {
+  delete sessions[PREVIEW_PHONE];
+  res.json({ ok: true });
+});
+
 app.post("/admin/reply", async (req, res) => {
   const { to, message } = req.body;
   if (!to || !message?.trim()) return res.status(400).json({ error: "to and message required" });

@@ -838,6 +838,14 @@
       </svg>
       Boss Chat
     </button>
+    <button class="nav-btn" data-view="preview" onclick="switchView('preview', this)">
+      <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+        <circle cx="5" cy="8" r="3"/>
+        <circle cx="11" cy="8" r="3"/>
+        <path d="M8 5v6" stroke-linecap="round"/>
+      </svg>
+      Test Customer
+    </button>
     <button class="nav-btn" data-view="kb" onclick="switchView('kb', this)">
       <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
         <path d="M2 2h8l3 3v9H2V2z" stroke-linejoin="round"/>
@@ -980,6 +988,29 @@
     </div>
   </div>
 
+
+  <!-- Test Customer -->
+  <div class="view" id="view-preview">
+    <div class="view-header" style="display:flex;align-items:center;justify-content:space-between">
+      <div>
+        <div class="view-title">Test Customer</div>
+        <div class="view-subtitle">Type as a customer — uses your real KB, instructions, and settings</div>
+      </div>
+      <button onclick="resetPreview()" style="background:none;border:1px solid var(--border);color:var(--text-muted);padding:6px 14px;border-radius:7px;cursor:pointer;font-size:12px;font-family:var(--sans);transition:all 0.15s" onmouseover="this.style.borderColor='var(--red)';this.style.color='var(--red)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text-muted)'">Reset chat</button>
+    </div>
+    <div class="chat-messages" id="preview-messages">
+      <div class="chat-empty">
+        <span class="chat-empty-icon">🧪</span>
+        Send a message to see how the bot responds to a real customer
+      </div>
+    </div>
+    <div class="chat-footer">
+      <div class="chat-input-wrap">
+        <textarea id="preview-input" rows="1" placeholder="Type as a customer…" onkeydown="handlePreviewKey(event)"></textarea>
+        <button id="preview-send-btn" onclick="sendPreviewMessage()" style="background:var(--green);border:none;color:#fff;padding:8px 18px;border-radius:8px;cursor:pointer;font-family:var(--sans);font-size:13px;font-weight:600;transition:all 0.15s;white-space:nowrap;flex-shrink:0">Send</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Knowledge Base -->
   <div class="view" id="view-kb">
@@ -1341,6 +1372,82 @@ function escHtml(str) {
 }
 function escAttr(str) {
   return String(str).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+// ── Test Customer (preview) ─────────────────────────────────────────────────
+const previewEl = document.getElementById('preview-messages');
+let previewStarted = false;
+
+function addPreviewBubble(text, role, escalated) {
+  if (!previewStarted) { previewEl.innerHTML = ''; previewStarted = true; }
+  const wrap = document.createElement('div');
+  wrap.className = `bubble-wrap ${role === 'customer' ? 'user' : 'bot'}`;
+  const bubble = document.createElement('div');
+  bubble.className = `bubble ${role === 'customer' ? 'user' : 'bot'}`;
+  if (role === 'customer') bubble.style.background = 'var(--green)';
+  bubble.textContent = text;
+  wrap.appendChild(bubble);
+  if (escalated) {
+    const pill = document.createElement('span');
+    pill.className = 'saved-pill';
+    pill.style.cssText = 'background:var(--orange-glow);border-color:var(--orange);color:var(--orange)';
+    pill.textContent = '⚠ escalated to owner';
+    wrap.appendChild(pill);
+  }
+  previewEl.appendChild(wrap);
+  previewEl.scrollTop = previewEl.scrollHeight;
+}
+
+async function sendPreviewMessage() {
+  const input = document.getElementById('preview-input');
+  const btn = document.getElementById('preview-send-btn');
+  const msg = input.value.trim();
+  if (!msg) return;
+  input.value = '';
+  input.style.height = 'auto';
+  btn.disabled = true;
+
+  addPreviewBubble(msg, 'customer');
+
+  const thinking = document.createElement('div');
+  thinking.className = 'bubble-wrap bot';
+  thinking.id = 'preview-thinking';
+  thinking.innerHTML = '<div class="bubble bot thinking"><div class="thinking-dot"></div><div class="thinking-dot"></div><div class="thinking-dot"></div></div>';
+  previewEl.appendChild(thinking);
+  previewEl.scrollTop = previewEl.scrollHeight;
+
+  try {
+    const res = await fetch('/admin/simulate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: msg })
+    });
+    const data = await res.json();
+    document.getElementById('preview-thinking')?.remove();
+    if (data.error) {
+      addPreviewBubble('Error: ' + data.error, 'bot');
+    } else {
+      addPreviewBubble(data.reply, 'bot', data.escalated);
+    }
+  } catch(e) {
+    document.getElementById('preview-thinking')?.remove();
+    addPreviewBubble('Network error: ' + e.message, 'bot');
+  }
+  btn.disabled = false;
+  input.focus();
+}
+
+function handlePreviewKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendPreviewMessage(); }
+  const ta = e.target;
+  ta.style.height = 'auto';
+  ta.style.height = Math.min(ta.scrollHeight, 120) + 'px';
+}
+
+async function resetPreview() {
+  await fetch('/admin/simulate/reset', { method: 'POST' });
+  previewEl.innerHTML = '<div class="chat-empty"><span class="chat-empty-icon">🧪</span>Send a message to see how the bot responds to a real customer</div>';
+  previewStarted = false;
 }
 
 // ── Owner replies ───────────────────────────────────────────────────────────
