@@ -1,0 +1,54 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "18"
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build binaries
+        run: |
+          npx @yao-pkg/pkg . --target node18-win-x64 --output dist/secretary.exe
+          npx @yao-pkg/pkg . --target node18-linux-x64 --output dist/secretary-linux
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: secretary-builds
+          path: dist/
+          retention-days: 30
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: "Build #${{ github.run_number }}"
+          body: |
+            Automated build from commit ${{ github.sha }}
+
+            **Setup (Windows & Linux):**
+            1. Download the binary for your platform
+            2. Create a `.env` file in the same folder (see `_.env.example.txt`)
+            3. Fill in your WhatsApp token, phone ID, and business details
+            4. Run the binary (`secretary.exe` on Windows, `./secretary-linux` on Linux)
+
+            Linux: `chmod +x secretary-linux` before first run
+          files: |
+            dist/secretary.exe
+            dist/secretary-linux

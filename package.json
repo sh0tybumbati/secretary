@@ -1,0 +1,23 @@
+{
+  "name": "secretary",
+  "version": "1.0.0",
+  "main": "index.js",
+  "bin": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "build": "pkg . --target node18-win-x64 --output dist/secretary.exe",
+    "build:linux": "pkg . --target node18-linux-x64 --output dist/secretary-linux"
+  },
+  "dependencies": {
+    "axios": "^1.7.0",
+    "dotenv": "^16.4.0",
+    "express": "^4.19.0"
+  },
+  "devDependencies": {
+    "@yao-pkg/pkg": "^5.11.0"
+  },
+  "pkg": {
+    "targets": ["node18-win-x64", "node18-linux-x64"],
+    "outputPath": "dist"
+  }
+}
