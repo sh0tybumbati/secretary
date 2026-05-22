@@ -517,7 +517,7 @@
 
   .chat-input-wrap:focus-within { border-color: var(--border-bright); }
 
-  #chat-input {
+  .chat-textarea {
     flex: 1;
     background: none;
     border: none;
@@ -532,7 +532,7 @@
     padding: 1px 4px;
   }
 
-  #chat-input::placeholder { color: var(--text-muted); }
+  .chat-textarea::placeholder { color: var(--text-muted); }
 
   #send-btn {
     background: var(--accent);
@@ -904,7 +904,7 @@
     </div>
     <div class="chat-footer">
       <div class="chat-input-wrap">
-        <textarea id="chat-input" rows="1" placeholder="Give an instruction or ask something…" onkeydown="handleChatKey(event)"></textarea>
+        <textarea id="chat-input" class="chat-textarea" rows="1" placeholder="Give an instruction or ask something…" onkeydown="handleChatKey(event)"></textarea>
         <button id="send-btn" onclick="sendMessage()">Send</button>
       </div>
     </div>
@@ -1006,7 +1006,7 @@
     </div>
     <div class="chat-footer">
       <div class="chat-input-wrap">
-        <textarea id="preview-input" rows="1" placeholder="Type as a customer…" onkeydown="handlePreviewKey(event)"></textarea>
+        <textarea id="preview-input" class="chat-textarea" rows="1" placeholder="Type as a customer…" onkeydown="handlePreviewKey(event)"></textarea>
         <button id="preview-send-btn" onclick="sendPreviewMessage()" style="background:var(--green);border:none;color:#fff;padding:8px 18px;border-radius:8px;cursor:pointer;font-family:var(--sans);font-size:13px;font-weight:600;transition:all 0.15s;white-space:nowrap;flex-shrink:0">Send</button>
       </div>
     </div>
@@ -1174,16 +1174,37 @@ function addBubble(text, role, showInstructionPill, showKbPill) {
   if (showKbPill) {
     const pill = document.createElement('span');
     pill.className = 'saved-pill';
-    pill.style.borderColor = 'rgba(59,130,246,0.4)';
-    pill.style.color = 'var(--accent)';
-    pill.style.background = 'var(--accent-dim)';
+    pill.style.cssText = 'border-color:rgba(59,130,246,0.4);color:var(--accent);background:var(--accent-dim)';
     pill.textContent = '✓ added to knowledge base';
     wrap.appendChild(pill);
+  }
+  // Save-to-KB button on bot responses (reliable manual fallback)
+  if (role === 'bot' && !showKbPill) {
+    const btn = document.createElement('button');
+    btn.textContent = '+ Save to KB';
+    btn.style.cssText = 'background:none;border:1px solid var(--border);color:var(--text-muted);padding:3px 10px;border-radius:5px;cursor:pointer;font-size:11px;font-family:var(--sans);transition:all 0.15s;margin-top:2px';
+    btn.onmouseover = () => { btn.style.borderColor='var(--accent)'; btn.style.color='var(--accent)'; };
+    btn.onmouseout  = () => { btn.style.borderColor='var(--border)'; btn.style.color='var(--text-muted)'; };
+    btn.onclick = async () => {
+      await fetch('/admin/kb', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: (loadedKB ? loadedKB + '\n\n' : '') + text, strictMode: false })
+      });
+      btn.textContent = '✓ saved';
+      btn.style.color = 'var(--green)';
+      btn.style.borderColor = 'var(--green)';
+      btn.disabled = true;
+      toast('Added to knowledge base');
+    };
+    wrap.appendChild(btn);
   }
   chatEl.appendChild(wrap);
   chatEl.scrollTop = chatEl.scrollHeight;
   return wrap;
 }
+
+let loadedKB = '';
 
 function addThinking() {
   if (!chatStarted) { chatEl.innerHTML = ''; chatStarted = true; }
@@ -1490,6 +1511,7 @@ async function loadKBView() {
     const { content, strictMode } = await res.json();
     document.getElementById('kb-content').value = content;
     document.getElementById('strict-mode-toggle').checked = strictMode;
+    loadedKB = content;
   } catch(e) {}
   loadPendingItems();
 }

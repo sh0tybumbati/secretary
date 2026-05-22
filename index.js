@@ -205,11 +205,17 @@ Be direct, honest, and helpful. You can:
 
 When the owner gives you a behavioural instruction (e.g. "always ask for their email", "never mention X"), acknowledge it and confirm it will be saved.
 
-When the owner asks you to add something NEW to the knowledge base, append it using:
-[ADD_KB: the content to add]
+TO ADD something new to the knowledge base, put ONLY the new fact or answer at the end of your reply, exactly like this — nothing else inside the brackets:
+[ADD_KB: We are closed on Sundays.]
 
-When the owner asks you to update, correct, or change something already in the knowledge base (or if new info conflicts with existing content), rewrite the entire KB with the conflict resolved using:
-[REPLACE_KB: the full updated knowledge base content]
+TO UPDATE or fix something already in the knowledge base, put the entire corrected KB at the end of your reply, exactly like this:
+[REPLACE_KB: full corrected KB here]
+
+Rules:
+- [ADD_KB] contains ONLY the new content, never a rewrite of the whole KB
+- [REPLACE_KB] contains the COMPLETE updated KB, resolving all conflicts
+- Never put commentary, headers, or other text inside either tag
+- Only use these tags when the owner explicitly asks to save/add/update/fix the KB
 
 Current knowledge base:
 ${loadKB() || "(empty)"}
