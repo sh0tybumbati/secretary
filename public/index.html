@@ -1251,10 +1251,24 @@
 
         <div class="settings-section full">
           <div class="section-label">LLM Connection &amp; Server</div>
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;align-items:start">
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:16px;align-items:start">
             <div class="field">
+              <label>AI Provider</label>
+              <select id="s-LLM_PROVIDER" onchange="onProviderChange()">
+                <option value="local">Local (LM Studio / Ollama)</option>
+                <option value="openai">OpenAI</option>
+                <option value="anthropic">Anthropic</option>
+                <option value="groq">Groq</option>
+                <option value="gemini">Gemini</option>
+              </select>
+            </div>
+            <div class="field" id="llm-url-field">
               <label>LM Studio / Ollama URL</label>
               <input type="text" id="s-LM_STUDIO_URL" placeholder="http://localhost:1234" onchange="loadModels()">
+            </div>
+            <div class="field" id="llm-key-field" style="display:none">
+              <label>API Key</label>
+              <input type="password" id="s-LLM_API_KEY" placeholder="Paste your API key">
             </div>
             <div>
               <label style="display:block;font-size:12px;font-weight:600;color:var(--text-dim);margin-bottom:6px;letter-spacing:0.2px">Model</label>
@@ -1808,11 +1822,31 @@ async function loadSettings() {
     currentModel = s.LM_MODEL || '';
     document.getElementById('s-LM_MODEL-text').value = currentModel;
 
+    const provSel = document.getElementById('s-LLM_PROVIDER');
+    if (provSel && s.LLM_PROVIDER) {
+      provSel.value = s.LLM_PROVIDER;
+      onProviderChange();
+    }
+    const keyEl = document.getElementById('s-LLM_API_KEY');
+    if (keyEl) keyEl.value = s.LLM_API_KEY || '';
+
     if (s.BUSINESS_NAME) {
       document.getElementById('biz-name').textContent = s.BUSINESS_NAME;
       document.title = s.BUSINESS_NAME + ' — Secretary';
     }
   } catch(e) {}
+}
+
+function onProviderChange() {
+  const p = document.getElementById('s-LLM_PROVIDER').value;
+  const isLocal = p === 'local';
+  document.getElementById('llm-url-field').style.display = isLocal ? '' : 'none';
+  document.getElementById('llm-key-field').style.display = isLocal ? 'none' : '';
+  document.getElementById('refresh-models-btn').style.display = isLocal ? '' : 'none';
+  if (!isLocal) {
+    document.getElementById('s-LM_MODEL-select').style.display = 'none';
+    document.getElementById('s-LM_MODEL-text').style.display = '';
+  }
 }
 
 async function loadModels() {
@@ -1847,7 +1881,8 @@ async function loadModels() {
 
 async function saveSettings() {
   const keys = ['BUSINESS_NAME','SERVICES','BUSINESS_HOURS','WHATSAPP_TOKEN',
-                 'WHATSAPP_PHONE_ID','VERIFY_TOKEN','OWNER_PHONE','LM_STUDIO_URL','PORT'];
+                 'WHATSAPP_PHONE_ID','VERIFY_TOKEN','OWNER_PHONE','LM_STUDIO_URL',
+                 'LLM_PROVIDER','LLM_API_KEY','PORT'];
   const settings = {};
   keys.forEach(k => {
     const el = document.getElementById('s-' + k);

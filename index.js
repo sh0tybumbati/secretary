@@ -15,8 +15,10 @@ let firstRun = false;
 
 if (!fs.existsSync(ENV_PATH)) {
   firstRun = true;
-  fs.writeFileSync(ENV_PATH, `LM_STUDIO_URL=http://localhost:1234
+  fs.writeFileSync(ENV_PATH, `LLM_PROVIDER=local
+LM_STUDIO_URL=http://localhost:1234
 LM_MODEL=local-model
+LLM_API_KEY=
 WHATSAPP_TOKEN=
 WHATSAPP_PHONE_ID=
 VERIFY_TOKEN=
@@ -296,18 +298,73 @@ ${bossInstructions.length > 0 ? bossInstructions.map((i, n) => `${n + 1}. ${i}`)
 
 // ── LLM call ──────────────────────────────────────────────────────────────────
 async function callLLM(messages, maxTokens = 300, temperature = 0.7) {
+  const provider = process.env.LLM_PROVIDER || "local";
+  if (provider === "anthropic") return callAnthropic(messages, maxTokens, temperature);
+  if (provider === "gemini") return callGemini(messages, maxTokens, temperature);
+  return callOpenAICompat(messages, maxTokens, temperature);
+}
+
+async function callOpenAICompat(messages, maxTokens, temperature) {
+  const provider = process.env.LLM_PROVIDER || "local";
+  let baseUrl, headers;
+  if (provider === "openai") {
+    baseUrl = "https://api.openai.com";
+    headers = { Authorization: `Bearer ${process.env.LLM_API_KEY}` };
+  } else if (provider === "groq") {
+    baseUrl = "https://api.groq.com/openai";
+    headers = { Authorization: `Bearer ${process.env.LLM_API_KEY}` };
+  } else {
+    baseUrl = process.env.LM_STUDIO_URL || "http://localhost:1234";
+    headers = {};
+  }
   const response = await axios.post(
-    `${process.env.LM_STUDIO_URL || "http://localhost:1234"}/v1/chat/completions`,
-    {
-      model: process.env.LM_MODEL || "local-model",
-      messages,
-      temperature,
-      max_tokens: maxTokens,
-      stream: false,
-    },
-    { timeout: 60000 }
+    `${baseUrl}/v1/chat/completions`,
+    { model: process.env.LM_MODEL || "local-model", messages, temperature, max_tokens: maxTokens, stream: false },
+    { headers, timeout: 60000 }
   );
   return response.data.choices[0].message.content.trim();
+}
+
+async function callAnthropic(messages, maxTokens, temperature) {
+  const system = messages.find((m) => m.role === "system")?.content || "";
+  const userMessages = messages.filter((m) => m.role !== "system");
+  const response = await axios.post(
+    "https://api.anthropic.com/v1/messages",
+    {
+      model: process.env.LM_MODEL || "claude-haiku-4-5-20251001",
+      max_tokens: maxTokens,
+      temperature,
+      system,
+      messages: userMessages,
+    },
+    {
+      headers: {
+        "x-api-key": process.env.LLM_API_KEY,
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+      },
+      timeout: 60000,
+    }
+  );
+  return response.data.content[0].text.trim();
+}
+
+async function callGemini(messages, maxTokens, temperature) {
+  const model = process.env.LM_MODEL || "gemini-2.0-flash";
+  const system = messages.find((m) => m.role === "system")?.content || "";
+  const userMessages = messages.filter((m) => m.role !== "system");
+  const contents = userMessages.map((m) => ({
+    role: m.role === "assistant" ? "model" : "user",
+    parts: [{ text: m.content }],
+  }));
+  const body = { contents, generationConfig: { maxOutputTokens: maxTokens, temperature } };
+  if (system) body.systemInstruction = { parts: [{ text: system }] };
+  const response = await axios.post(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.LLM_API_KEY}`,
+    body,
+    { timeout: 60000 }
+  );
+  return response.data.candidates[0].content.parts[0].text.trim();
 }
 
 // ── WhatsApp send ─────────────────────────────────────────────────────────────
@@ -683,17 +740,15 @@ app.post("/admin/chat", async (req, res) => {
 });
 
 app.get("/admin/models", async (req, res) => {
+  const provider = process.env.LLM_PROVIDER || "local";
+  if (provider !== "local") return res.json({ models: [], source: "remote" });
   const baseUrl = process.env.LM_STUDIO_URL || "http://localhost:1234";
   try {
-    // Try Ollama's /api/ps first — returns only currently loaded/running models
     const ps = await axios.get(`${baseUrl}/api/ps`, { timeout: 3000 });
     const running = (ps.data.models || []).map((m) => m.name || m.model);
-    if (running.length > 0) {
-      return res.json({ models: running, source: "running" });
-    }
+    if (running.length > 0) return res.json({ models: running, source: "running" });
   } catch (_) {}
   try {
-    // Fall back to OpenAI-compatible /v1/models (all installed — LM Studio + Ollama)
     const all = await axios.get(`${baseUrl}/v1/models`, { timeout: 5000 });
     const models = all.data.data.map((m) => m.id);
     return res.json({ models, source: "installed" });
@@ -704,8 +759,10 @@ app.get("/admin/models", async (req, res) => {
 
 app.get("/admin/settings", (req, res) => {
   res.json({
+    LLM_PROVIDER: process.env.LLM_PROVIDER || "local",
     LM_STUDIO_URL: process.env.LM_STUDIO_URL || "http://localhost:1234",
     LM_MODEL: process.env.LM_MODEL || "local-model",
+    LLM_API_KEY: process.env.LLM_API_KEY || "",
     WHATSAPP_TOKEN: process.env.WHATSAPP_TOKEN || "",
     WHATSAPP_PHONE_ID: process.env.WHATSAPP_PHONE_ID || "",
     VERIFY_TOKEN: process.env.VERIFY_TOKEN || "",
