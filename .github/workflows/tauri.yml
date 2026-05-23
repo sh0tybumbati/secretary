@@ -1,0 +1,143 @@
+name: Build Tauri Desktop App
+
+on:
+  push:
+    branches: [master, main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  # ── Step 1: build all pkg server binaries on Linux (cross-compile) ────────────
+  build-sidecar:
+    name: Build server binaries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "18"
+
+      - run: npm install
+
+      - name: Write version file
+        run: echo '{"build":${{ github.run_number }}}' > version.json
+
+      - name: Build pkg binaries (all platforms)
+        run: |
+          mkdir -p sidecar-dist
+          npx @yao-pkg/pkg . --target node18-win-x64   --output sidecar-dist/secretary-x86_64-pc-windows-msvc.exe
+          npx @yao-pkg/pkg . --target node18-linux-x64 --output sidecar-dist/secretary-x86_64-unknown-linux-gnu
+          npx @yao-pkg/pkg . --target node18-macos-x64 --output sidecar-dist/secretary-x86_64-apple-darwin
+          npx @yao-pkg/pkg . --target node18-macos-arm64 --output sidecar-dist/secretary-aarch64-apple-darwin
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sidecar-binaries
+          path: sidecar-dist/
+          retention-days: 1
+
+  # ── Step 2: build the Tauri app on each target platform ──────────────────────
+  build-tauri:
+    name: Tauri — ${{ matrix.name }}
+    needs: build-sidecar
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            sidecar: secretary-x86_64-pc-windows-msvc.exe
+
+          - name: Linux
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            sidecar: secretary-x86_64-unknown-linux-gnu
+
+          - name: macOS (Apple Silicon)
+            os: macos-latest
+            target: aarch64-apple-darwin
+            sidecar: secretary-aarch64-apple-darwin
+
+          - name: macOS (Intel)
+            os: macos-13
+            target: x86_64-apple-darwin
+            sidecar: secretary-x86_64-apple-darwin
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "18"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install Linux system dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            imagemagick
+
+      - name: Install macOS ImageMagick
+        if: startsWith(matrix.os, 'macos')
+        run: brew install imagemagick
+
+      - name: Download sidecar binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: sidecar-binaries
+          path: src-tauri/binaries/
+
+      - name: Make sidecar executable (non-Windows)
+        if: matrix.os != 'windows-latest'
+        run: chmod +x src-tauri/binaries/${{ matrix.sidecar }}
+
+      - name: Generate app icons
+        shell: bash
+        run: |
+          magick -size 1024x1024 xc:#3b82f6 \
+            -fill white -font DejaVu-Sans-Bold -pointsize 460 \
+            -gravity Center -annotate 0 "S" \
+            src-tauri/icons/source.png || \
+          convert -size 1024x1024 xc:#3b82f6 \
+            -fill white -font DejaVu-Sans -pointsize 460 \
+            -gravity Center -annotate 0 "S" \
+            src-tauri/icons/source.png || \
+          convert -size 1024x1024 xc:#3b82f6 src-tauri/icons/source.png
+          npx @tauri-apps/cli icon src-tauri/icons/source.png
+
+      - name: Install npm dependencies
+        run: npm install
+
+      - name: Build and release Tauri app
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: desktop-${{ github.run_number }}
+          releaseName: "Desktop App Build #${{ github.run_number }}"
+          releaseBody: |
+            Standalone desktop app — no browser required.
+
+            **Windows:** download `.msi` or `.exe` installer
+            **Linux:** download `.AppImage` (portable) or `.deb`
+            **macOS:** download `.dmg`
+
+            The server, admin panel, and all features are bundled — just open the app.
+          releaseDraft: false
+          prerelease: false
+          args: --target ${{ matrix.target }}

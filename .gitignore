@@ -1,6 +1,12 @@
 node_modules/
 dist/
 .env
+src-tauri/target/
+src-tauri/binaries/secretary-*
+src-tauri/icons/*.png
+src-tauri/icons/*.icns
+src-tauri/icons/*.ico
+feedback.json
 knowledge-base.md
 pending-kb.json
 boss-instructions.json

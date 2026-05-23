@@ -6,7 +6,10 @@
   "scripts": {
     "start": "node index.js",
     "build": "pkg . --target node18-win-x64 --output dist/secretary.exe",
-    "build:linux": "pkg . --target node18-linux-x64 --output dist/secretary-linux"
+    "build:linux": "pkg . --target node18-linux-x64 --output dist/secretary-linux",
+    "tauri": "tauri",
+    "tauri:build": "tauri build",
+    "tauri:icon": "tauri icon"
   },
   "dependencies": {
     "axios": "^1.7.0",
@@ -14,6 +17,7 @@
     "express": "^4.19.0"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2",
     "@yao-pkg/pkg": "^5.11.0"
   },
   "pkg": {
