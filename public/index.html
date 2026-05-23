@@ -959,6 +959,125 @@
   ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
   ::-webkit-scrollbar-thumb:hover { background: var(--border-bright); }
 
+  /* ── Accounts view ───────────────────────────────────────────────────────── */
+  #view-accounts { display:none; flex-direction:column; overflow:hidden; }
+  #view-accounts.active { display:flex; }
+
+  .accounts-body { flex:1; overflow-y:auto; padding:24px 32px 32px; display:flex; flex-direction:column; gap:20px; }
+
+  .cashflow-bar { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; max-width:820px; }
+  .cashflow-card {
+    background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:18px 20px;
+  }
+  .cashflow-card.received { border-color:rgba(16,185,129,0.35); }
+  .cashflow-card.outstanding { border-color:rgba(245,158,11,0.35); }
+  .cashflow-card.refunded { border-color:rgba(239,68,68,0.2); }
+  .cashflow-label {
+    font-family:var(--mono); font-size:10px; color:var(--text-muted);
+    text-transform:uppercase; letter-spacing:1px; margin-bottom:8px;
+  }
+  .cashflow-value { font-size:26px; font-weight:700; letter-spacing:-0.5px; }
+  .cashflow-card.received .cashflow-value { color:var(--green); }
+  .cashflow-card.outstanding .cashflow-value { color:var(--orange); }
+  .cashflow-card.refunded .cashflow-value { color:var(--red); }
+
+  .accounts-filter {
+    display:flex; align-items:center; gap:12px; max-width:820px;
+    background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:14px 18px;
+  }
+  .accounts-filter label { font-size:12px; color:var(--text-dim); font-weight:600; }
+  .accounts-filter input[type=date] {
+    background:var(--void); border:1px solid var(--border); color:var(--text);
+    padding:6px 10px; border-radius:6px; font-family:var(--mono); font-size:12px;
+    outline:none; transition:border-color 0.2s;
+  }
+  .accounts-filter input[type=date]:focus { border-color:var(--accent); }
+  .btn-filter {
+    background:var(--accent); border:none; color:#fff; padding:7px 16px; border-radius:7px;
+    cursor:pointer; font-size:12px; font-weight:600; font-family:var(--sans); transition:opacity 0.15s;
+  }
+  .btn-filter:hover { opacity:0.85; }
+  .btn-filter-clear {
+    background:var(--raised); border:1px solid var(--border); color:var(--text-muted);
+    padding:7px 14px; border-radius:7px; cursor:pointer; font-size:12px; font-family:var(--sans); transition:all 0.15s;
+  }
+  .btn-filter-clear:hover { color:var(--text); border-color:var(--border-bright); }
+
+  .customers-table-wrap { background:var(--surface); border:1px solid var(--border); border-radius:12px; overflow:hidden; max-width:820px; }
+  .customers-table { width:100%; border-collapse:collapse; }
+  .customers-table th {
+    padding:10px 16px; font-family:var(--mono); font-size:10px; font-weight:500;
+    color:var(--text-muted); text-transform:uppercase; letter-spacing:0.8px;
+    text-align:left; border-bottom:1px solid var(--border); background:var(--raised);
+  }
+  .customers-table td {
+    padding:12px 16px; font-size:13px; border-bottom:1px solid var(--border); vertical-align:middle;
+  }
+  .customers-table tr:last-child td { border-bottom:none; }
+  .customers-table tr.clickable:hover td { background:var(--raised); cursor:pointer; }
+  .customer-name { font-weight:600; color:var(--text); }
+  .customer-phone { font-family:var(--mono); font-size:11px; color:var(--accent); }
+
+  .balance-chip {
+    display:inline-block; padding:2px 10px; border-radius:10px;
+    font-family:var(--mono); font-size:11px; font-weight:600;
+  }
+  .balance-chip.owed { background:var(--orange-glow); color:var(--orange); border:1px solid rgba(245,158,11,0.3); }
+  .balance-chip.clear { background:var(--green-glow); color:var(--green); border:1px solid rgba(16,185,129,0.3); }
+  .balance-chip.credit { background:var(--accent-dim); color:var(--accent); border:1px solid rgba(59,130,246,0.3); }
+
+  .detail-header {
+    padding:20px 32px 16px; border-bottom:1px solid var(--border);
+    display:flex; align-items:center; gap:14px; flex-shrink:0;
+  }
+  .btn-back {
+    background:var(--raised); border:1px solid var(--border); color:var(--text-dim);
+    padding:6px 14px; border-radius:7px; cursor:pointer; font-size:12px;
+    font-family:var(--sans); font-weight:600; transition:all 0.15s; flex-shrink:0;
+  }
+  .btn-back:hover { color:var(--text); border-color:var(--border-bright); }
+  .detail-name { font-size:18px; font-weight:700; }
+  .detail-phone-label { font-family:var(--mono); font-size:12px; color:var(--accent); }
+  .detail-actions { margin-left:auto; display:flex; gap:8px; }
+  .btn-mark-paid {
+    background:var(--green-glow); border:1px solid rgba(16,185,129,0.3); color:var(--green);
+    padding:6px 16px; border-radius:7px; cursor:pointer; font-size:13px; font-weight:600;
+    font-family:var(--sans); transition:all 0.15s;
+  }
+  .btn-mark-paid:hover { background:rgba(16,185,129,0.2); }
+  .btn-add-payment {
+    background:var(--raised); border:1px solid var(--border); color:var(--text-dim);
+    padding:6px 14px; border-radius:7px; cursor:pointer; font-size:13px; font-weight:600;
+    font-family:var(--sans); transition:all 0.15s;
+  }
+  .btn-add-payment:hover { color:var(--text); border-color:var(--border-bright); }
+
+  .detail-body { flex:1; overflow-y:auto; padding:20px 32px 32px; display:flex; flex-direction:column; gap:20px; }
+  .detail-section { background:var(--surface); border:1px solid var(--border); border-radius:12px; overflow:hidden; }
+  .detail-section-title {
+    padding:10px 16px; font-family:var(--mono); font-size:10px; font-weight:500;
+    color:var(--text-muted); text-transform:uppercase; letter-spacing:0.8px;
+    border-bottom:1px solid var(--border); background:var(--raised);
+  }
+
+  .chat-timeline { padding:16px; display:flex; flex-direction:column; gap:10px; }
+  .timeline-msg { display:flex; flex-direction:column; gap:2px; }
+  .timeline-msg.user { align-items:flex-end; }
+  .timeline-msg.assistant { align-items:flex-start; }
+  .timeline-bubble {
+    max-width:70%; padding:8px 12px; border-radius:10px; font-size:13px;
+    line-height:1.5; word-break:break-word;
+  }
+  .timeline-msg.user .timeline-bubble { background:var(--accent-dim); border:1px solid rgba(59,130,246,0.2); color:var(--text); }
+  .timeline-msg.assistant .timeline-bubble { background:var(--raised); border:1px solid var(--border); color:var(--text); }
+  .timeline-ts { font-family:var(--mono); font-size:10px; color:var(--text-muted); padding:0 4px; }
+
+  .payment-form-wrap {
+    background:var(--raised); border:1px solid var(--border); border-radius:10px;
+    padding:16px 18px; max-width:820px; animation:fadeIn 0.15s ease;
+  }
+  .payment-form-grid { display:grid; grid-template-columns:1fr 1fr 1fr auto; gap:12px; align-items:end; }
+
   /* ── Instructions panel spacing ──────────────────────────────────────────── */
   .chat-instructions-area {
     padding: 14px 32px 0;
@@ -1011,6 +1130,14 @@
       </svg>
       Calendar
       <span class="nav-badge" id="cal-badge"></span>
+    </button>
+    <button class="nav-btn" data-view="accounts" onclick="switchView('accounts', this)">
+      <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+        <circle cx="6" cy="5" r="2.5"/>
+        <path d="M1 13c0-2.761 2.239-4 5-4" stroke-linecap="round"/>
+        <path d="M11 9v5M9 11h4" stroke-linecap="round"/>
+      </svg>
+      Accounts
     </button>
     <button class="nav-btn" data-view="kb" onclick="switchView('kb', this)">
       <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -1233,6 +1360,133 @@ Please cancel at least 24 hours in advance." style="background:var(--void);borde
   </div>
 
 
+  <!-- Accounts -->
+  <div class="view" id="view-accounts">
+
+    <!-- List sub-state -->
+    <div id="accounts-list-state" style="display:flex;flex-direction:column;flex:1;overflow:hidden">
+      <div class="view-header">
+        <div class="view-title">Accounts</div>
+        <div class="view-subtitle" id="accounts-subtitle">Customer financials and chat history</div>
+      </div>
+      <div class="accounts-body">
+
+        <div class="accounts-filter">
+          <label>From</label>
+          <input type="date" id="cf-from">
+          <label>To</label>
+          <input type="date" id="cf-to">
+          <button class="btn-filter" onclick="loadCashflow()">Apply</button>
+          <button class="btn-filter-clear" onclick="clearCashflowFilter()">Clear</button>
+        </div>
+
+        <div class="cashflow-bar">
+          <div class="cashflow-card received">
+            <div class="cashflow-label">Money Received</div>
+            <div class="cashflow-value" id="cf-received">—</div>
+          </div>
+          <div class="cashflow-card outstanding">
+            <div class="cashflow-label">Outstanding</div>
+            <div class="cashflow-value" id="cf-outstanding">—</div>
+          </div>
+          <div class="cashflow-card refunded">
+            <div class="cashflow-label">Refunded</div>
+            <div class="cashflow-value" id="cf-refunded">—</div>
+          </div>
+        </div>
+
+        <div class="customers-table-wrap">
+          <table class="customers-table">
+            <thead>
+              <tr>
+                <th>Customer</th>
+                <th>Appointments</th>
+                <th>Last Seen</th>
+                <th>Balance</th>
+              </tr>
+            </thead>
+            <tbody id="accounts-table-body">
+              <tr><td colspan="4" style="color:var(--text-muted);font-family:var(--mono);font-size:12px;padding:24px 16px">Loading…</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Detail sub-state -->
+    <div id="accounts-detail-state" style="display:none;flex:1;flex-direction:column;overflow:hidden">
+      <div class="detail-header">
+        <button class="btn-back" onclick="showAccountsList()">← Back</button>
+        <div>
+          <div class="detail-name" id="detail-name">—</div>
+          <div class="detail-phone-label" id="detail-phone">—</div>
+        </div>
+        <span class="balance-chip" id="detail-balance-chip" style="margin-left:4px">—</span>
+        <div class="detail-actions">
+          <button class="btn-mark-paid" onclick="markPaidFull()">Mark Paid</button>
+          <button class="btn-add-payment" onclick="showPaymentForm()">+ Add Payment</button>
+        </div>
+      </div>
+
+      <div id="payment-form-area" style="padding:0 32px 0;flex-shrink:0;display:none">
+        <div class="payment-form-wrap" style="margin-top:16px">
+          <div class="payment-form-grid">
+            <div class="modal-field">
+              <label>Amount ($)</label>
+              <input type="number" id="pf-amount" placeholder="20" min="0" step="0.01">
+            </div>
+            <div class="modal-field">
+              <label>Type</label>
+              <select id="pf-type">
+                <option value="received">Received</option>
+                <option value="refunded">Refunded</option>
+              </select>
+            </div>
+            <div class="modal-field">
+              <label>Date</label>
+              <input type="date" id="pf-date">
+            </div>
+            <div style="display:flex;gap:8px;padding-bottom:1px">
+              <button class="btn-modal-save" style="padding:7px 16px;font-size:13px" onclick="submitPayment()">Save</button>
+              <button class="btn-modal-delete" style="padding:7px 14px;font-size:13px" onclick="hidePaymentForm()">Cancel</button>
+            </div>
+          </div>
+          <div class="modal-field" style="margin-top:12px">
+            <label>Description (optional)</label>
+            <input type="text" id="pf-description" placeholder="e.g. Cash payment for haircut">
+          </div>
+        </div>
+      </div>
+
+      <div class="detail-body">
+
+        <div class="detail-section">
+          <div class="detail-section-title">Appointments</div>
+          <table class="customers-table">
+            <thead><tr><th>Date</th><th>Time</th><th>Service</th><th>Price</th><th>Notes</th></tr></thead>
+            <tbody id="detail-appts-body"></tbody>
+          </table>
+        </div>
+
+        <div class="detail-section">
+          <div class="detail-section-title">Payments</div>
+          <table class="customers-table">
+            <thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Description</th><th></th></tr></thead>
+            <tbody id="detail-payments-body"></tbody>
+          </table>
+        </div>
+
+        <div class="detail-section">
+          <div class="detail-section-title">Chat History <span style="font-size:9px;color:var(--text-muted);margin-left:6px;font-weight:400;letter-spacing:0">(real WhatsApp messages only)</span></div>
+          <div class="chat-timeline" id="detail-chat-timeline"></div>
+        </div>
+
+      </div>
+    </div>
+
+  </div>
+
   <!-- Calendar -->
   <div class="view" id="view-calendar">
     <div class="cal-topbar">
@@ -1318,6 +1572,7 @@ function switchView(name, btn) {
   if (name === 'chat') loadInstructions();
   if (name === 'settings') loadModels();
   if (name === 'kb') loadKBView();
+  if (name === 'accounts') loadAccountsView();
   if (name === 'calendar') loadCalendarAppointments();
 }
 
@@ -1839,6 +2094,212 @@ async function dismissPending(idx) {
 
 // Poll pending count every 10s
 setInterval(loadPendingItems, 10000);
+
+// ── Accounts ────────────────────────────────────────────────────────────────
+let currentAccountPhone = null;
+
+async function loadAccountsView() {
+  showAccountsList();
+  await Promise.all([loadAccountsList(), loadCashflow()]);
+}
+
+function showAccountsList() {
+  document.getElementById('accounts-list-state').style.display = 'flex';
+  document.getElementById('accounts-detail-state').style.display = 'none';
+  currentAccountPhone = null;
+  hidePaymentForm();
+}
+
+function showAccountDetail(phone) {
+  document.getElementById('accounts-list-state').style.display = 'none';
+  const d = document.getElementById('accounts-detail-state');
+  d.style.display = 'flex';
+  d.style.flexDirection = 'column';
+  currentAccountPhone = phone;
+  loadCustomerDetail(phone);
+}
+
+async function loadAccountsList() {
+  try {
+    const res = await fetch('/admin/accounts');
+    const customers = await res.json();
+    const tbody = document.getElementById('accounts-table-body');
+    if (!customers.length) {
+      tbody.innerHTML = '<tr><td colspan="4" style="color:var(--text-muted);font-family:var(--mono);font-size:12px;padding:24px 16px">No customers yet — they appear once real WhatsApp messages arrive</td></tr>';
+      document.getElementById('accounts-subtitle').textContent = 'Customer financials and chat history';
+      return;
+    }
+    tbody.innerHTML = customers.map(c => {
+      const bal = c.balance;
+      let chipClass = 'clear', balText = 'Paid up';
+      if (bal > 0.005) { chipClass = 'owed'; balText = '$' + bal.toFixed(2) + ' owed'; }
+      else if (bal < -0.005) { chipClass = 'credit'; balText = '$' + Math.abs(bal).toFixed(2) + ' credit'; }
+      const lastSeen = c.lastSeen ? new Date(c.lastSeen).toLocaleDateString() : '—';
+      return `<tr class="clickable" onclick="showAccountDetail('${escAttr(c.phone)}')">
+        <td><div class="customer-name">${escHtml(c.name)}</div><div class="customer-phone">${escHtml(c.phone)}</div></td>
+        <td style="font-family:var(--mono);font-size:12px">${c.appointmentCount}</td>
+        <td style="font-family:var(--mono);font-size:12px;color:var(--text-muted)">${lastSeen}</td>
+        <td><span class="balance-chip ${chipClass}">${balText}</span></td>
+      </tr>`;
+    }).join('');
+    document.getElementById('accounts-subtitle').textContent = `${customers.length} customer${customers.length !== 1 ? 's' : ''}`;
+  } catch(e) { toast('Failed to load accounts: ' + e.message, true); }
+}
+
+async function loadCashflow() {
+  const from = document.getElementById('cf-from').value;
+  const to = document.getElementById('cf-to').value;
+  let url = '/admin/cashflow';
+  const params = [];
+  if (from) params.push('from=' + from);
+  if (to) params.push('to=' + to);
+  if (params.length) url += '?' + params.join('&');
+  try {
+    const data = await fetch(url).then(r => r.json());
+    document.getElementById('cf-received').textContent = '$' + (data.received || 0).toFixed(2);
+    document.getElementById('cf-outstanding').textContent = '$' + (data.outstanding || 0).toFixed(2);
+    document.getElementById('cf-refunded').textContent = '$' + (data.refunded || 0).toFixed(2);
+  } catch(e) {}
+}
+
+function clearCashflowFilter() {
+  document.getElementById('cf-from').value = '';
+  document.getElementById('cf-to').value = '';
+  loadCashflow();
+  loadAccountsList();
+}
+
+async function loadCustomerDetail(phone) {
+  try {
+    const data = await fetch('/admin/accounts/' + encodeURIComponent(phone)).then(r => r.json());
+    document.getElementById('detail-name').textContent = data.name || phone;
+    document.getElementById('detail-phone').textContent = phone;
+
+    const bal = data.summary?.balance || 0;
+    const chip = document.getElementById('detail-balance-chip');
+    if (bal > 0.005) { chip.className = 'balance-chip owed'; chip.textContent = '$' + bal.toFixed(2) + ' owed'; }
+    else if (bal < -0.005) { chip.className = 'balance-chip credit'; chip.textContent = '$' + Math.abs(bal).toFixed(2) + ' credit'; }
+    else { chip.className = 'balance-chip clear'; chip.textContent = 'Paid up'; }
+
+    // Appointments
+    const apptBody = document.getElementById('detail-appts-body');
+    if (!data.appointments?.length) {
+      apptBody.innerHTML = '<tr><td colspan="5" style="color:var(--text-muted);font-family:var(--mono);font-size:12px;padding:16px">No appointments</td></tr>';
+    } else {
+      apptBody.innerHTML = data.appointments.map(a =>
+        `<tr>
+          <td style="font-family:var(--mono);font-size:12px">${escHtml(a.date||'—')}</td>
+          <td style="font-family:var(--mono);font-size:12px">${escHtml(a.time||'—')}</td>
+          <td>${escHtml(a.service||'—')}</td>
+          <td style="font-family:var(--mono);font-size:12px;color:var(--green)">${escHtml(a.price||'—')}</td>
+          <td style="font-size:12px;color:var(--text-muted)">${escHtml(a.notes||'')}</td>
+        </tr>`
+      ).join('');
+    }
+
+    // Payments
+    renderDetailPayments(data.payments || []);
+
+    // Chat history
+    const timeline = document.getElementById('detail-chat-timeline');
+    if (!data.chatHistory?.length) {
+      timeline.innerHTML = '<div style="color:var(--text-muted);font-family:var(--mono);font-size:12px;padding:4px 0">No chat history yet — real WhatsApp messages will appear here</div>';
+    } else {
+      timeline.innerHTML = data.chatHistory.map(m => {
+        const ts = new Date(m.ts).toLocaleString([], { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' });
+        return `<div class="timeline-msg ${m.role}">
+          <div class="timeline-bubble">${escHtml(m.content)}</div>
+          <div class="timeline-ts">${ts}</div>
+        </div>`;
+      }).join('');
+    }
+  } catch(e) { toast('Failed to load customer: ' + e.message, true); }
+}
+
+function renderDetailPayments(payments) {
+  const tbody = document.getElementById('detail-payments-body');
+  if (!payments.length) {
+    tbody.innerHTML = '<tr><td colspan="5" style="color:var(--text-muted);font-family:var(--mono);font-size:12px;padding:16px">No payments recorded</td></tr>';
+    return;
+  }
+  tbody.innerHTML = payments.map(p => `
+    <tr>
+      <td style="font-family:var(--mono);font-size:12px">${escHtml(p.date||'')}</td>
+      <td><span class="balance-chip ${p.type === 'received' ? 'clear' : 'credit'}" style="font-size:10px">${escHtml(p.type)}</span></td>
+      <td style="font-family:var(--mono);font-size:12px;color:${p.type === 'received' ? 'var(--green)' : 'var(--red)'}">$${parseFloat(p.amount).toFixed(2)}</td>
+      <td style="font-size:12px;color:var(--text-muted)">${escHtml(p.description||'')}</td>
+      <td><button onclick="deletePayment('${escAttr(p.id)}')" style="background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:13px;padding:0 4px;transition:color 0.15s" onmouseover="this.style.color='var(--red)'" onmouseout="this.style.color='var(--text-muted)'" title="Remove">✕</button></td>
+    </tr>
+  `).join('');
+}
+
+function showPaymentForm() {
+  const area = document.getElementById('payment-form-area');
+  area.style.display = '';
+  document.getElementById('pf-amount').value = '';
+  document.getElementById('pf-description').value = '';
+  document.getElementById('pf-type').value = 'received';
+  document.getElementById('pf-date').value = new Date().toISOString().slice(0, 10);
+  setTimeout(() => document.getElementById('pf-amount').focus(), 50);
+}
+
+function hidePaymentForm() {
+  document.getElementById('payment-form-area').style.display = 'none';
+}
+
+async function submitPayment() {
+  const amount = parseFloat(document.getElementById('pf-amount').value);
+  if (!amount || amount <= 0) { toast('Enter a valid amount', true); return; }
+  const body = {
+    phone: currentAccountPhone,
+    amount,
+    type: document.getElementById('pf-type').value,
+    description: document.getElementById('pf-description').value.trim(),
+    date: document.getElementById('pf-date').value || new Date().toISOString().slice(0, 10),
+  };
+  try {
+    const data = await fetch('/admin/payments', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    }).then(r => r.json());
+    if (data.error) throw new Error(data.error);
+    toast('Payment recorded');
+    hidePaymentForm();
+    loadCustomerDetail(currentAccountPhone);
+    loadCashflow();
+  } catch(e) { toast('Failed: ' + e.message, true); }
+}
+
+async function markPaidFull() {
+  const chip = document.getElementById('detail-balance-chip');
+  if (!chip.className.includes('owed')) { toast('No outstanding balance', false); return; }
+  const m = chip.textContent.match(/\$([\d.]+)/);
+  if (!m) return;
+  const body = {
+    phone: currentAccountPhone,
+    amount: parseFloat(m[1]),
+    type: 'received',
+    description: 'Marked paid in full',
+    date: new Date().toISOString().slice(0, 10),
+  };
+  try {
+    await fetch('/admin/payments', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    });
+    toast('Marked as paid');
+    loadCustomerDetail(currentAccountPhone);
+    loadCashflow();
+  } catch(e) { toast('Failed: ' + e.message, true); }
+}
+
+async function deletePayment(id) {
+  if (!confirm('Remove this payment record?')) return;
+  try {
+    await fetch('/admin/payments/' + id, { method: 'DELETE' });
+    toast('Payment removed');
+    loadCustomerDetail(currentAccountPhone);
+    loadCashflow();
+  } catch(e) { toast('Failed: ' + e.message, true); }
+}
 
 // ── Calendar ────────────────────────────────────────────────────────────────
 let calView = 'month';

@@ -120,6 +120,49 @@ function makeId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
 
+// ── Session persistence ───────────────────────────────────────────────────────
+const SESSIONS_FILE = path.join(process.cwd(), "sessions.json");
+let saveSessionsTimer = null;
+
+function loadSessions() {
+  try { return JSON.parse(fs.readFileSync(SESSIONS_FILE, "utf8")); } catch (_) { return {}; }
+}
+
+function saveSessions() {
+  const now = Date.now();
+  const out = {};
+  for (const [phone, s] of Object.entries(sessions)) {
+    if (phone !== "__preview__" && now - s.lastActive <= SESSION_TIMEOUT_MS) out[phone] = s;
+  }
+  try { fs.writeFileSync(SESSIONS_FILE, JSON.stringify(out, null, 2)); } catch (_) {}
+}
+
+// ── Chat log (persistent per-phone history) ───────────────────────────────────
+const CHAT_LOG_FILE = path.join(process.cwd(), "chat-log.json");
+const chatLog = (() => { try { return JSON.parse(fs.readFileSync(CHAT_LOG_FILE, "utf8")); } catch (_) { return {}; } })();
+
+function saveChatLog() {
+  try { fs.writeFileSync(CHAT_LOG_FILE, JSON.stringify(chatLog, null, 2)); } catch (_) {}
+}
+
+function appendChatLog(phone, role, content) {
+  if (!chatLog[phone]) chatLog[phone] = [];
+  chatLog[phone].push({ role, content, ts: new Date().toISOString() });
+  if (chatLog[phone].length > 500) chatLog[phone] = chatLog[phone].slice(-500);
+  saveChatLog();
+}
+
+// ── Payments ──────────────────────────────────────────────────────────────────
+const PAYMENTS_FILE = path.join(process.cwd(), "payments.json");
+
+function loadPayments() {
+  try { return JSON.parse(fs.readFileSync(PAYMENTS_FILE, "utf8")); } catch (_) { return []; }
+}
+
+function savePayments(list) {
+  fs.writeFileSync(PAYMENTS_FILE, JSON.stringify(list, null, 2));
+}
+
 // ── Activity log (last 100 entries) ──────────────────────────────────────────
 const activityLog = [];
 function logActivity(entry) {
@@ -141,8 +184,8 @@ function saveBossInstructions() {
 const bossInstructions = loadBossInstructions();
 
 // ── Customer session store ────────────────────────────────────────────────────
-const sessions = {};
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
+const sessions = loadSessions();
 
 function getSession(phone) {
   const now = Date.now();
@@ -150,6 +193,8 @@ function getSession(phone) {
     sessions[phone] = { history: [], lastActive: now };
   }
   sessions[phone].lastActive = now;
+  clearTimeout(saveSessionsTimer);
+  saveSessionsTimer = setTimeout(saveSessions, 2000);
   return sessions[phone];
 }
 
@@ -171,12 +216,20 @@ BUSINESS HOURS:
 ${process.env.BUSINESS_HOURS || "Monday–Saturday, 9AM–6PM"}
 
 BOOKING PROCESS:
-1. Ask for their name
-2. Ask what service they need
-3. Ask for preferred date and time
-4. Confirm the details back to them
-5. Once they confirm, tell them it is booked and add this tag on a new line (never shown to customer):
-[BOOK: {"name":"Full Name","service":"Service","date":"YYYY-MM-DD","time":"HH:MM","price":"$XX","location":""}]
+1. Collect: name, service, date (YYYY-MM-DD), time (HH:MM 24h)
+2. Confirm the details back to them
+3. After they say "yes"/"ok"/"confirmed"/"sure"/etc., send your confirmation message then on the VERY NEXT LINE output EXACTLY this tag (it is hidden from the customer and must not be modified):
+
+[BOOK: {"name":"Full Name","service":"Service Name","date":"YYYY-MM-DD","time":"HH:MM","price":"$0","location":""}]
+
+CRITICAL TAG RULES:
+- No newlines or spaces inside the braces
+- No extra keys, no trailing commas
+- date must be YYYY-MM-DD (e.g. 2026-05-25)
+- time must be HH:MM in 24-hour format (e.g. 14:30)
+- price from the services list if known, otherwise "$0"
+- Only emit [BOOK:] ONCE, ONLY after explicit customer confirmation
+- Never emit [BOOK:] speculatively
 
 ESCALATION:
 If a customer is frustrated, has a complaint, or asks something you can't answer confidently,
@@ -242,13 +295,13 @@ ${bossInstructions.length > 0 ? bossInstructions.map((i, n) => `${n + 1}. ${i}`)
 }
 
 // ── LLM call ──────────────────────────────────────────────────────────────────
-async function callLLM(messages, maxTokens = 300) {
+async function callLLM(messages, maxTokens = 300, temperature = 0.7) {
   const response = await axios.post(
     `${process.env.LM_STUDIO_URL || "http://localhost:1234"}/v1/chat/completions`,
     {
       model: process.env.LM_MODEL || "local-model",
       messages,
-      temperature: 0.7,
+      temperature,
       max_tokens: maxTokens,
       stream: false,
     },
@@ -277,6 +330,39 @@ async function notifyEscalation(customerPhone, lastMessage) {
   if (!process.env.OWNER_PHONE) return;
   const alert = `⚠️ ESCALATION NEEDED\nCustomer: ${customerPhone}\nLast message: "${lastMessage}"\n\nPlease follow up directly.`;
   await sendWhatsApp(process.env.OWNER_PHONE, alert);
+}
+
+// ── Book tag processing ───────────────────────────────────────────────────────
+function extractBookData(raw) {
+  try { return JSON.parse(raw.replace(/\s+/g, " ").trim()); } catch (_) {}
+  const get = (key) => {
+    const m = new RegExp(`["']?${key}["']?\\s*:\\s*["']([^"'\\]]+)["']`, "i").exec(raw);
+    return m ? m[1].trim() : "";
+  };
+  const name = get("name") || get("fullname") || get("full_name") || get("customerName") || get("customer");
+  const service = get("service") || get("services") || get("type");
+  const date = get("date") || get("appointment_date") || get("appt_date");
+  const time = get("time") || get("appointment_time") || get("appt_time");
+  const price = get("price") || get("cost") || get("amount") || get("fee");
+  const location = get("location") || get("address") || get("place");
+  if (!name && !service) return null;
+  return { name, service, date, time, price, location };
+}
+
+function processBookTag(cleanReply, phone) {
+  cleanReply = cleanReply.replace(/```(?:json)?\s*([\s\S]*?)```/g, "$1");
+  return cleanReply.replace(/\[BOOK:\s*({[\s\S]*?})\]/gi, (_, json) => {
+    const b = extractBookData(json);
+    if (!b) { console.log("[BOOK] failed to parse:", json.slice(0, 200)); return ""; }
+    const list = loadAppointments();
+    list.push({ id: makeId(), customerName: b.name || "Unknown", phone,
+      service: b.service || "", date: b.date || "", time: b.time || "",
+      location: b.location || "", price: b.price || "", notes: "",
+      bookedByBot: true, createdAt: new Date().toISOString() });
+    saveAppointments(list);
+    console.log(`[BOOK] Appointment created for ${phone}: ${b.name} / ${b.service} / ${b.date} ${b.time}`);
+    return "";
+  }).trim();
 }
 
 // ── Admin routes ──────────────────────────────────────────────────────────────
@@ -319,6 +405,113 @@ app.delete("/admin/appointments/:id", (req, res) => {
   res.json({ ok: true });
 });
 
+// ── Accounts / Cashflow / Payments ────────────────────────────────────────────
+const parsePrice = (str) => parseFloat(String(str || "").replace(/[^0-9.]/g, "")) || 0;
+
+function buildCustomerSummary(phone, appointments, payments) {
+  const totalCharged = appointments.reduce((s, a) => s + parsePrice(a.price), 0);
+  const totalReceived = payments.filter(p => p.type === "received").reduce((s, p) => s + p.amount, 0);
+  const totalRefunded = payments.filter(p => p.type === "refunded").reduce((s, p) => s + p.amount, 0);
+  return { totalCharged, totalReceived, totalRefunded, balance: totalCharged - totalReceived + totalRefunded };
+}
+
+app.get("/admin/accounts", (req, res) => {
+  const appointments = loadAppointments();
+  const payments = loadPayments();
+  const phoneSet = new Set([
+    ...appointments.map(a => a.phone).filter(p => p && p !== "__preview__"),
+    ...Object.keys(chatLog).filter(p => p !== "__preview__"),
+  ]);
+  const result = [...phoneSet].map(phone => {
+    const appts = appointments.filter(a => a.phone === phone);
+    const pmnts = payments.filter(p => p.phone === phone);
+    const history = chatLog[phone] || [];
+    const name = appts.length
+      ? ([...appts].sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))[0].customerName || phone)
+      : phone;
+    const lastAppt = appts.length ? [...appts].sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))[0].createdAt : null;
+    const lastChat = history.length ? history[history.length - 1].ts : null;
+    const lastSeen = [lastAppt, lastChat].filter(Boolean).sort().pop() || null;
+    const summary = buildCustomerSummary(phone, appts, pmnts);
+    return { phone, name, appointmentCount: appts.length, lastSeen, ...summary };
+  });
+  result.sort((a, b) => (b.lastSeen || "").localeCompare(a.lastSeen || ""));
+  res.json(result);
+});
+
+app.get("/admin/accounts/:phone", (req, res) => {
+  const phone = req.params.phone;
+  const appointments = loadAppointments().filter(a => a.phone === phone)
+    .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+  const payments = loadPayments().filter(p => p.phone === phone);
+  const history = chatLog[phone] || [];
+  const name = appointments.length
+    ? ([...appointments].sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))[0].customerName || phone)
+    : phone;
+  const summary = buildCustomerSummary(phone, appointments, payments);
+  res.json({ phone, name, appointments, chatHistory: history, payments, summary });
+});
+
+app.get("/admin/cashflow", (req, res) => {
+  const { from, to } = req.query;
+  const payments = loadPayments().filter(p => {
+    if (from && p.date < from) return false;
+    if (to && p.date > to) return false;
+    return true;
+  });
+  const allAppointments = loadAppointments();
+  const allPayments = loadPayments();
+  const phoneSet = new Set([
+    ...allAppointments.map(a => a.phone).filter(p => p && p !== "__preview__"),
+    ...allPayments.map(p => p.phone).filter(p => p !== "__preview__"),
+  ]);
+  let outstanding = 0;
+  for (const phone of phoneSet) {
+    const bal = buildCustomerSummary(phone,
+      allAppointments.filter(a => a.phone === phone),
+      allPayments.filter(p => p.phone === phone)
+    ).balance;
+    if (bal > 0) outstanding += bal;
+  }
+  res.json({
+    received: payments.filter(p => p.type === "received").reduce((s, p) => s + p.amount, 0),
+    refunded: payments.filter(p => p.type === "refunded").reduce((s, p) => s + p.amount, 0),
+    outstanding,
+    from: from || null,
+    to: to || null,
+  });
+});
+
+app.get("/admin/payments/:phone", (req, res) => {
+  res.json(loadPayments().filter(p => p.phone === req.params.phone));
+});
+
+app.post("/admin/payments", (req, res) => {
+  const { phone, amount, type, description, appointmentId, date } = req.body;
+  if (!phone || !amount || !["received", "refunded"].includes(type)) {
+    return res.status(400).json({ error: "phone, amount, and type (received|refunded) required" });
+  }
+  const list = loadPayments();
+  const payment = {
+    id: makeId(), phone, amount: parseFloat(amount), type,
+    description: description || "", appointmentId: appointmentId || null,
+    date: date || new Date().toISOString().slice(0, 10),
+    createdAt: new Date().toISOString(),
+  };
+  list.push(payment);
+  savePayments(list);
+  res.json(payment);
+});
+
+app.delete("/admin/payments/:id", (req, res) => {
+  const list = loadPayments();
+  const idx = list.findIndex(p => p.id === req.params.id);
+  if (idx === -1) return res.status(404).json({ error: "not found" });
+  list.splice(idx, 1);
+  savePayments(list);
+  res.json({ ok: true });
+});
+
 // ── Customer simulation ───────────────────────────────────────────────────────
 const PREVIEW_PHONE = "__preview__";
 
@@ -338,20 +531,7 @@ app.post("/admin/simulate", async (req, res) => {
     session.history.push({ role: "assistant", content: aiReply });
 
     const needsEscalation = /\[ESCALATE\]/i.test(aiReply);
-    let cleanReply = aiReply.replace(/\[ESCALATE\]/gi, "").trim();
-
-    cleanReply = cleanReply.replace(/\[BOOK:\s*({[\s\S]*?})\]/gi, (_, json) => {
-      try {
-        const b = JSON.parse(json);
-        const list = loadAppointments();
-        list.push({ id: makeId(), customerName: b.name || "Unknown", phone: PREVIEW_PHONE,
-          service: b.service || "", date: b.date || "", time: b.time || "",
-          location: b.location || "", price: b.price || "", notes: b.notes || "",
-          bookedByBot: true, createdAt: new Date().toISOString() });
-        saveAppointments(list);
-      } catch (_) {}
-      return "";
-    }).trim();
+    let cleanReply = processBookTag(aiReply.replace(/\[ESCALATE\]/gi, "").trim(), PREVIEW_PHONE);
 
     logActivity({ type: "message", phone: "preview", incomingText: message, reply: cleanReply, escalated: needsEscalation });
 
@@ -583,31 +763,19 @@ app.post("/webhook", async (req, res) => {
     const session = getSession(from);
     session.history.push({ role: "user", content: incomingText });
     if (session.history.length > 20) session.history = session.history.slice(-20);
+    appendChatLog(from, "user", incomingText);
 
     const aiReply = await callLLM([
       { role: "system", content: getCustomerSystemPrompt() },
       ...session.history,
-    ]);
+    ], 300, 0.35);
     session.history.push({ role: "assistant", content: aiReply });
 
     console.log(`🤖 Reply to [${from}]: ${aiReply}`);
 
     const needsEscalation = /\[ESCALATE\]/i.test(aiReply);
-    let cleanReply = aiReply.replace(/\[ESCALATE\]/gi, "").trim();
-
-    // Auto-book appointment if bot collected all details
-    cleanReply = cleanReply.replace(/\[BOOK:\s*({[\s\S]*?})\]/gi, (_, json) => {
-      try {
-        const b = JSON.parse(json);
-        const list = loadAppointments();
-        list.push({ id: makeId(), customerName: b.name || "Unknown", phone: from,
-          service: b.service || "", date: b.date || "", time: b.time || "",
-          location: b.location || "", price: b.price || "", notes: b.notes || "",
-          bookedByBot: true, createdAt: new Date().toISOString() });
-        saveAppointments(list);
-      } catch (_) {}
-      return "";
-    }).trim();
+    const cleanReply = processBookTag(aiReply.replace(/\[ESCALATE\]/gi, "").trim(), from);
+    appendChatLog(from, "assistant", cleanReply);
 
     logActivity({ type: "message", phone: from, incomingText, reply: cleanReply, escalated: needsEscalation });
 
@@ -619,7 +787,7 @@ app.post("/webhook", async (req, res) => {
     }
 
     try {
-      await sendWhatsApp(from, aiReply);
+      await sendWhatsApp(from, cleanReply);
       if (needsEscalation) await notifyEscalation(from, incomingText);
     } catch (err) {
       console.error("❌ WhatsApp send failed:", err.message);
