@@ -21,7 +21,7 @@
     "@yao-pkg/pkg": "^5.11.0"
   },
   "pkg": {
-    "assets": ["public/**/*", "version.json"],
+    "assets": ["public/**/*", "public/icon.png", "version.json"],
     "targets": ["node18-win-x64", "node18-linux-x64"],
     "outputPath": "dist"
   }
