@@ -122,6 +122,11 @@ function makeId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
 
+function parseApptDateTime(appt) {
+  if (!appt.date || !appt.time) return null;
+  try { return new Date(`${appt.date}T${appt.time}:00`); } catch (_) { return null; }
+}
+
 // ── Session persistence ───────────────────────────────────────────────────────
 const SESSIONS_FILE = path.join(process.cwd(), "sessions.json");
 let saveSessionsTimer = null;
@@ -163,6 +168,15 @@ function loadPayments() {
 
 function savePayments(list) {
   fs.writeFileSync(PAYMENTS_FILE, JSON.stringify(list, null, 2));
+}
+
+// ── Feedback ──────────────────────────────────────────────────────────────────
+const FEEDBACK_FILE = path.join(process.cwd(), "feedback.json");
+function loadFeedback() {
+  try { return JSON.parse(fs.readFileSync(FEEDBACK_FILE, "utf8")); } catch (_) { return []; }
+}
+function saveFeedback(list) {
+  fs.writeFileSync(FEEDBACK_FILE, JSON.stringify(list, null, 2));
 }
 
 // ── Activity log (last 100 entries) ──────────────────────────────────────────
@@ -822,6 +836,26 @@ app.post("/webhook", async (req, res) => {
     if (session.history.length > 20) session.history = session.history.slice(-20);
     appendChatLog(from, "user", incomingText);
 
+    // Detect feedback rating reply
+    const nowMs = Date.now();
+    const pendingFb = loadAppointments().find(a =>
+      a.phone === from && a.feedbackSent && !a.feedbackReceived &&
+      parseApptDateTime(a) && (nowMs - parseApptDateTime(a).getTime()) > 3600000
+    );
+    if (pendingFb && /\b[1-5]\b/.test(incomingText)) {
+      const rating = parseInt(incomingText.match(/\b([1-5])\b/)[1]);
+      const fbList = loadFeedback();
+      fbList.push({ id: makeId(), phone: from, appointmentId: pendingFb.id, rating, comment: incomingText, createdAt: new Date().toISOString() });
+      saveFeedback(fbList);
+      const updatedAppts = loadAppointments();
+      const fbIdx = updatedAppts.findIndex(a => a.id === pendingFb.id);
+      if (fbIdx !== -1) { updatedAppts[fbIdx].feedbackReceived = true; saveAppointments(updatedAppts); }
+      logActivity({ type: "feedback-received", phone: from, rating });
+      const thanks = `Thank you for the ${rating}⭐ rating! We really appreciate your feedback.`;
+      try { await sendWhatsApp(from, thanks); appendChatLog(from, "assistant", thanks); } catch (_) {}
+      return;
+    }
+
     const aiReply = await callLLM([
       { role: "system", content: getCustomerSystemPrompt() },
       ...session.history,
@@ -854,9 +888,76 @@ app.post("/webhook", async (req, res) => {
   }
 });
 
+// ── Broadcast ─────────────────────────────────────────────────────────────────
+app.post("/admin/broadcast", async (req, res) => {
+  const { message, filter } = req.body;
+  if (!message?.trim()) return res.status(400).json({ error: "message required" });
+  const appointments = loadAppointments();
+  const phoneSet = new Set();
+  if (filter === "customers") {
+    appointments.forEach(a => { if (a.phone && a.phone !== "__preview__") phoneSet.add(a.phone); });
+  } else {
+    Object.keys(chatLog).forEach(p => { if (p !== "__preview__") phoneSet.add(p); });
+    appointments.forEach(a => { if (a.phone && a.phone !== "__preview__") phoneSet.add(a.phone); });
+  }
+  const phones = [...phoneSet];
+  let sent = 0, failed = 0;
+  for (const phone of phones) {
+    try { await sendWhatsApp(phone, message); sent++; } catch (_) { failed++; }
+    await new Promise(r => setTimeout(r, 200));
+  }
+  logActivity({ type: "broadcast", message: message.slice(0, 80), sent, failed });
+  res.json({ ok: true, sent, failed, total: phones.length });
+});
+
+// ── Feedback API ──────────────────────────────────────────────────────────────
+app.get("/admin/feedback", (req, res) => res.json(loadFeedback()));
+
 app.get("/health", (req, res) => {
   res.json({ status: "ok", sessions: Object.keys(sessions).length });
 });
+
+// ── Reminder & feedback scheduler ─────────────────────────────────────────────
+async function runReminderCheck() {
+  if (!process.env.WHATSAPP_PHONE_ID || !process.env.WHATSAPP_TOKEN) return;
+  const now = Date.now();
+  const list = loadAppointments();
+  let changed = false;
+  for (const appt of list) {
+    if (!appt.phone || appt.phone === "__preview__") continue;
+    if (appt.status === "cancelled" || appt.status === "no-show") continue;
+    const dt = parseApptDateTime(appt);
+    if (!dt) continue;
+    const ms = dt.getTime() - now;
+    const name = (appt.customerName || "there").split(" ")[0];
+    const service = appt.service || "appointment";
+
+    if (!appt.reminded24h && ms > 0 && ms <= 25 * 3600000 && ms >= 23 * 3600000) {
+      try {
+        await sendWhatsApp(appt.phone, `Hi ${name}! Reminder: your ${service} is tomorrow at ${appt.time}. Reply if you need to reschedule.`);
+        appt.reminded24h = true; changed = true;
+        logActivity({ type: "reminder", phone: appt.phone, window: "24h" });
+      } catch (_) {}
+    }
+    if (!appt.reminded1h && ms > 0 && ms <= 65 * 60000 && ms >= 55 * 60000) {
+      try {
+        await sendWhatsApp(appt.phone, `Hi ${name}! Your ${service} is in about 1 hour. See you soon! 👋`);
+        appt.reminded1h = true; changed = true;
+        logActivity({ type: "reminder", phone: appt.phone, window: "1h" });
+      } catch (_) {}
+    }
+    if (!appt.feedbackSent && ms < -3600000 && ms > -7200000 && appt.status !== "cancelled" && appt.status !== "no-show") {
+      try {
+        await sendWhatsApp(appt.phone, `Hi ${name}! How was your ${service} today? Reply with a rating from 1–5 ⭐`);
+        appt.feedbackSent = true; changed = true;
+        logActivity({ type: "feedback-request", phone: appt.phone, apptId: appt.id });
+      } catch (_) {}
+    }
+  }
+  if (changed) saveAppointments(list);
+}
+
+setInterval(runReminderCheck, 60 * 1000);
 
 // ── Start ─────────────────────────────────────────────────────────────────────
 applyPendingUpdate();

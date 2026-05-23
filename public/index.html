@@ -868,6 +868,23 @@
   }
   .cal-appt-tag:hover { background:rgba(59,130,246,0.2); }
   .cal-appt-tag.bot { border-color:var(--green); background:var(--green-glow); }
+  .cal-appt-tag.completed { border-color:var(--green); background:var(--green-glow); opacity:0.75; }
+  .cal-appt-tag.no-show { border-color:var(--red); background:rgba(239,68,68,0.08); }
+  .cal-appt-tag.cancelled { border-color:var(--border); opacity:0.35; }
+  .cal-time-appt.completed { border-color:var(--green); background:var(--green-glow); opacity:0.75; }
+  .cal-time-appt.no-show { border-color:var(--red); background:rgba(239,68,68,0.08); }
+  .cal-time-appt.cancelled { border-color:var(--border); opacity:0.35; }
+
+  #view-broadcast { display:none; flex-direction:column; overflow:hidden; }
+  #view-broadcast.active { display:flex; }
+  .broadcast-body { flex:1; overflow-y:auto; padding:24px 32px 32px; }
+  .broadcast-compose { background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:22px 24px; max-width:580px; }
+  .broadcast-compose textarea { width:100%; background:var(--void); border:1px solid var(--border); color:var(--text); padding:10px 12px; border-radius:8px; font-family:var(--mono); font-size:13px; outline:none; resize:vertical; transition:border-color 0.2s; }
+  .broadcast-compose textarea:focus { border-color:var(--accent); }
+  .broadcast-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; max-width:580px; margin-top:16px; }
+  .bcast-stat { background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:14px 16px; }
+  .bcast-stat-label { font-family:var(--mono); font-size:10px; color:var(--text-muted); text-transform:uppercase; letter-spacing:1px; margin-bottom:6px; }
+  .bcast-stat-val { font-size:22px; font-weight:700; }
   .cal-more { font-size:10px; color:var(--text-muted); font-family:var(--mono); padding:1px 6px; cursor:pointer; }
 
   /* Week / Day view */
@@ -1146,6 +1163,14 @@
       </svg>
       Knowledge Base
       <span class="nav-badge" id="pending-badge">0</span>
+    </button>
+    <button class="nav-btn" data-view="broadcast" onclick="switchView('broadcast', this)">
+      <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+        <path d="M2 6h2v4H2z" stroke-linejoin="round"/>
+        <path d="M4 7l7-4v10L4 9" stroke-linejoin="round"/>
+        <path d="M12 6.5c.8.4 1.3 1 1.3 1.5s-.5 1.1-1.3 1.5" stroke-linecap="round"/>
+      </svg>
+      Broadcast
     </button>
     <button class="nav-btn" data-view="settings" onclick="switchView('settings', this)">
       <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -1520,6 +1545,38 @@ Please cancel at least 24 hours in advance." style="background:var(--void);borde
     <div id="cal-body" style="flex:1;overflow:hidden;display:flex;flex-direction:column"></div>
   </div>
 
+  <!-- Broadcast -->
+  <div class="view" id="view-broadcast">
+    <div class="view-header">
+      <div class="view-title">Broadcast</div>
+      <div class="view-subtitle">Send a message to all or filtered contacts</div>
+    </div>
+    <div class="broadcast-body">
+      <div class="broadcast-compose">
+        <div class="field" style="margin-bottom:14px">
+          <label>Audience</label>
+          <select id="broadcast-filter">
+            <option value="all">All contacts (chat history + appointments)</option>
+            <option value="customers">Customers with appointments only</option>
+          </select>
+        </div>
+        <div class="field" style="margin-bottom:14px">
+          <label>Message</label>
+          <textarea id="broadcast-msg" rows="5" placeholder="Hi! Just a heads-up that we'll be closed on Monday…"></textarea>
+        </div>
+        <div style="display:flex;align-items:center;gap:14px">
+          <button onclick="sendBroadcast()" style="background:var(--accent);border:none;color:#fff;padding:9px 22px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:600;font-family:var(--sans);transition:opacity 0.15s" onmouseover="this.style.opacity='.85'" onmouseout="this.style.opacity='1'">Send Broadcast</button>
+          <span id="broadcast-result" style="font-size:12px;color:var(--text-muted);font-family:var(--mono)"></span>
+        </div>
+      </div>
+      <div class="broadcast-stats" id="broadcast-stats" style="display:none">
+        <div class="bcast-stat"><div class="bcast-stat-label">Sent</div><div class="bcast-stat-val" id="bcast-sent" style="color:var(--green)">0</div></div>
+        <div class="bcast-stat"><div class="bcast-stat-label">Failed</div><div class="bcast-stat-val" id="bcast-failed" style="color:var(--red)">0</div></div>
+        <div class="bcast-stat"><div class="bcast-stat-label">Total</div><div class="bcast-stat-val" id="bcast-total">0</div></div>
+      </div>
+    </div>
+  </div>
+
 </main>
 
 <!-- Appointment Modal -->
@@ -1561,6 +1618,15 @@ Please cancel at least 24 hours in advance." style="background:var(--void);borde
         <label>Price / Estimate</label>
         <input type="text" id="appt-price" placeholder="$20">
       </div>
+      <div class="modal-field">
+        <label>Status</label>
+        <select id="appt-status">
+          <option value="upcoming">Upcoming</option>
+          <option value="completed">Completed</option>
+          <option value="no-show">No-show</option>
+          <option value="cancelled">Cancelled</option>
+        </select>
+      </div>
       <div class="modal-field full">
         <label>Notes</label>
         <textarea id="appt-notes" rows="2" placeholder="Any additional notes…" style="resize:vertical"></textarea>
@@ -1588,6 +1654,7 @@ function switchView(name, btn) {
   if (name === 'kb') loadKBView();
   if (name === 'accounts') loadAccountsView();
   if (name === 'calendar') loadCalendarAppointments();
+  if (name === 'broadcast') loadBroadcastStats();
 }
 
 // ── Toast ───────────────────────────────────────────────────────────────────
@@ -2442,7 +2509,8 @@ function renderMonth(body) {
     const dayAppts = apptsByDate(ds);
     dayAppts.slice(0, 3).forEach(a => {
       const tag = document.createElement('div');
-      tag.className = 'cal-appt-tag' + (a.bookedByBot ? ' bot' : '');
+      const statusCls = a.status && a.status !== 'upcoming' ? ' ' + a.status : '';
+      tag.className = 'cal-appt-tag' + (a.bookedByBot ? ' bot' : '') + statusCls;
       tag.textContent = (a.time ? a.time + ' ' : '') + (a.customerName || a.service || 'Appt');
       tag.onclick = e => { e.stopPropagation(); openEditApptModal(a.id); };
       cell.appendChild(tag);
@@ -2529,7 +2597,8 @@ function renderWeekDay(body) {
       const parts = a.time.split(':');
       const topPx = (parseInt(parts[0])||0) * 60 + (parseInt(parts[1])||0);
       const el = document.createElement('div');
-      el.className = 'cal-time-appt' + (a.bookedByBot ? ' bot' : '');
+      const wStatusCls = a.status && a.status !== 'upcoming' ? ' ' + a.status : '';
+      el.className = 'cal-time-appt' + (a.bookedByBot ? ' bot' : '') + wStatusCls;
       el.style.top = topPx + 'px';
       el.style.height = '55px';
       el.innerHTML = '<div class="appt-name">' + escHtml(a.customerName || 'Appointment') + '</div>' +
@@ -2553,6 +2622,7 @@ function openNewApptModal(ds, time) {
   document.getElementById('appt-bot-badge').style.display = 'none';
   ['appt-name','appt-phone','appt-service','appt-date','appt-time','appt-location','appt-price','appt-notes']
     .forEach(id => { document.getElementById(id).value = ''; });
+  document.getElementById('appt-status').value = 'upcoming';
   if (ds) document.getElementById('appt-date').value = ds;
   if (time) document.getElementById('appt-time').value = time;
   document.getElementById('appt-modal-overlay').style.display = 'flex';
@@ -2573,6 +2643,7 @@ function openEditApptModal(id) {
   document.getElementById('appt-time').value = a.time || '';
   document.getElementById('appt-location').value = a.location || '';
   document.getElementById('appt-price').value = a.price || '';
+  document.getElementById('appt-status').value = a.status || 'upcoming';
   document.getElementById('appt-notes').value = a.notes || '';
   document.getElementById('appt-modal-overlay').style.display = 'flex';
 }
@@ -2590,6 +2661,7 @@ async function saveAppt() {
     time: document.getElementById('appt-time').value,
     location: document.getElementById('appt-location').value.trim(),
     price: document.getElementById('appt-price').value.trim(),
+    status: document.getElementById('appt-status').value || 'upcoming',
     notes: document.getElementById('appt-notes').value.trim()
   };
   try {
@@ -2620,6 +2692,52 @@ async function deleteAppt() {
     closeApptModal();
     loadCalendarAppointments();
   } catch(e) { toast('Failed: ' + e.message, true); }
+}
+
+// ── Broadcast ───────────────────────────────────────────────────────────────
+async function loadBroadcastStats() {
+  try {
+    const [appts, feedback] = await Promise.all([
+      fetch('/admin/appointments').then(r => r.json()),
+      fetch('/admin/feedback').then(r => r.json()),
+    ]);
+    const phones = new Set(appts.filter(a => a.phone && a.phone !== '__preview__').map(a => a.phone));
+    document.getElementById('bcast-total').textContent = phones.size;
+    document.getElementById('bcast-sent').textContent = feedback.length;
+    document.getElementById('bcast-failed').textContent = appts.filter(a => a.status === 'no-show').length;
+    document.querySelector('#broadcast-stats .bcast-stat:nth-child(1) .bcast-stat-label').textContent = 'Feedback Received';
+    document.querySelector('#broadcast-stats .bcast-stat:nth-child(2) .bcast-stat-label').textContent = 'No-shows';
+    document.querySelector('#broadcast-stats .bcast-stat:nth-child(3) .bcast-stat-label').textContent = 'Known Contacts';
+    document.getElementById('broadcast-stats').style.display = 'grid';
+  } catch(_) {}
+}
+
+async function sendBroadcast() {
+  const message = document.getElementById('broadcast-msg').value.trim();
+  const filter = document.getElementById('broadcast-filter').value;
+  if (!message) return toast('Enter a message first', true);
+  const resultEl = document.getElementById('broadcast-result');
+  resultEl.textContent = 'Sending…';
+  try {
+    const res = await fetch('/admin/broadcast', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message, filter })
+    });
+    const { sent, failed, total } = await res.json();
+    resultEl.textContent = `Sent ${sent}/${total}` + (failed ? ` · ${failed} failed` : '');
+    toast(`Broadcast sent to ${sent} contact${sent !== 1 ? 's' : ''}`);
+    document.getElementById('broadcast-msg').value = '';
+    document.getElementById('bcast-sent').textContent = sent;
+    document.getElementById('bcast-failed').textContent = failed;
+    document.getElementById('bcast-total').textContent = total;
+    document.querySelector('#broadcast-stats .bcast-stat:nth-child(1) .bcast-stat-label').textContent = 'Sent';
+    document.querySelector('#broadcast-stats .bcast-stat:nth-child(2) .bcast-stat-label').textContent = 'Failed';
+    document.querySelector('#broadcast-stats .bcast-stat:nth-child(3) .bcast-stat-label').textContent = 'Total';
+    document.getElementById('broadcast-stats').style.display = 'grid';
+  } catch(e) {
+    resultEl.textContent = '';
+    toast('Broadcast failed: ' + e.message, true);
+  }
 }
 
 // ── Init ────────────────────────────────────────────────────────────────────
