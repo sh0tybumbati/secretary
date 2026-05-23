@@ -108,17 +108,7 @@ jobs:
 
       - name: Generate app icons
         shell: bash
-        run: |
-          magick -size 1024x1024 xc:#3b82f6 \
-            -fill white -font DejaVu-Sans-Bold -pointsize 460 \
-            -gravity Center -annotate 0 "S" \
-            src-tauri/icons/source.png || \
-          convert -size 1024x1024 xc:#3b82f6 \
-            -fill white -font DejaVu-Sans -pointsize 460 \
-            -gravity Center -annotate 0 "S" \
-            src-tauri/icons/source.png || \
-          convert -size 1024x1024 xc:#3b82f6 src-tauri/icons/source.png
-          npx @tauri-apps/cli icon src-tauri/icons/source.png
+        run: npx @tauri-apps/cli icon src-tauri/icons/source.png
 
       - name: Install npm dependencies
         run: npm install
