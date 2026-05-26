@@ -420,17 +420,19 @@ function extractBookData(raw) {
   return { name, service, date, time, price, location };
 }
 
-function processBookTag(cleanReply, phone) {
+function processBookTag(cleanReply, phone, bookings = null) {
   cleanReply = cleanReply.replace(/```(?:json)?\s*([\s\S]*?)```/g, "$1");
   return cleanReply.replace(/\[BOOK:\s*({[\s\S]*?})\]/gi, (_, json) => {
     const b = extractBookData(json);
     if (!b) { console.log("[BOOK] failed to parse:", json.slice(0, 200)); return ""; }
-    const list = loadAppointments();
-    list.push({ id: makeId(), customerName: b.name || "Unknown", phone,
+    const appt = { id: makeId(), customerName: b.name || "Unknown", phone,
       service: b.service || "", date: b.date || "", time: b.time || "",
       location: b.location || "", price: b.price || "", notes: "",
-      bookedByBot: true, createdAt: new Date().toISOString() });
+      bookedByBot: true, createdAt: new Date().toISOString() };
+    const list = loadAppointments();
+    list.push(appt);
     saveAppointments(list);
+    if (bookings) bookings.push(appt);
     console.log(`[BOOK] Appointment created for ${phone}: ${b.name} / ${b.service} / ${b.date} ${b.time}`);
     return "";
   }).trim();
@@ -553,6 +555,44 @@ app.get("/admin/cashflow", (req, res) => {
   });
 });
 
+// ── Analytics ─────────────────────────────────────────────────────────────────
+app.get("/admin/analytics", (req, res) => {
+  const appointments = loadAppointments();
+  const payments = loadPayments();
+
+  function last7(items, tsField) {
+    const counts = {};
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(); d.setDate(d.getDate() - i);
+      counts[d.toISOString().slice(0, 10)] = 0;
+    }
+    items.forEach(it => { const k = (it[tsField] || "").slice(0, 10); if (k in counts) counts[k]++; });
+    return Object.entries(counts).map(([date, count]) => ({ date, count }));
+  }
+
+  const allMsgItems = Object.entries(chatLog)
+    .filter(([p]) => p !== "__preview__")
+    .flatMap(([, msgs]) => msgs.map(m => ({ createdAt: m.ts })));
+
+  const svcCounts = {};
+  appointments.forEach(a => { if (a.service) svcCounts[a.service] = (svcCounts[a.service] || 0) + 1; });
+
+  const phones = new Set([
+    ...appointments.map(a => a.phone),
+    ...Object.keys(chatLog),
+  ].filter(p => p && p !== "__preview__"));
+
+  res.json({
+    bookingsLast7: last7(appointments, "createdAt"),
+    messagesLast7: last7(allMsgItems, "createdAt"),
+    topServices: Object.entries(svcCounts).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([service, count]) => ({ service, count })),
+    totalCustomers: phones.size,
+    totalBookings: appointments.length,
+    totalReceived: payments.filter(p => p.type === "received").reduce((s, p) => s + p.amount, 0),
+    totalRefunded: payments.filter(p => p.type === "refunded").reduce((s, p) => s + p.amount, 0),
+  });
+});
+
 app.get("/admin/payments/:phone", (req, res) => {
   res.json(loadPayments().filter(p => p.phone === req.params.phone));
 });
@@ -602,7 +642,8 @@ app.post("/admin/simulate", async (req, res) => {
     session.history.push({ role: "assistant", content: aiReply });
 
     const needsEscalation = /\[ESCALATE\]/i.test(aiReply);
-    let cleanReply = processBookTag(aiReply.replace(/\[ESCALATE\]/gi, "").trim(), PREVIEW_PHONE);
+    const bookings = [];
+    let cleanReply = processBookTag(aiReply.replace(/\[ESCALATE\]/gi, "").trim(), PREVIEW_PHONE, bookings);
 
     logActivity({ type: "message", phone: "preview", incomingText: message, reply: cleanReply, escalated: needsEscalation });
 
@@ -612,7 +653,7 @@ app.post("/admin/simulate", async (req, res) => {
       savePending(pending);
     }
 
-    res.json({ reply: cleanReply, escalated: needsEscalation });
+    res.json({ reply: cleanReply, escalated: needsEscalation, bookings });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -662,7 +703,11 @@ app.post("/admin/kb", (req, res) => {
 
 app.get("/admin/kb/pending", (req, res) => {
   const items = loadPending();
-  res.json({ items, count: items.length });
+  const enriched = items.map(p => ({
+    ...p,
+    recentChat: (chatLog[p.phone] || []).slice(-5),
+  }));
+  res.json({ items: enriched, count: items.length });
 });
 
 app.post("/admin/kb/pending/:index/resolve", (req, res) => {
@@ -785,6 +830,9 @@ app.get("/admin/settings", (req, res) => {
     SERVICES: process.env.SERVICES || "",
     BUSINESS_HOURS: process.env.BUSINESS_HOURS || "",
     PORT: process.env.PORT || "3000",
+    REMINDER_24H: process.env.REMINDER_24H ?? "true",
+    REMINDER_1H: process.env.REMINDER_1H ?? "true",
+    FOLLOWUP_MESSAGES: process.env.FOLLOWUP_MESSAGES ?? "true",
   });
 });
 
@@ -932,21 +980,21 @@ async function runReminderCheck() {
     const name = (appt.customerName || "there").split(" ")[0];
     const service = appt.service || "appointment";
 
-    if (!appt.reminded24h && ms > 0 && ms <= 25 * 3600000 && ms >= 23 * 3600000) {
+    if (process.env.REMINDER_24H !== "false" && !appt.reminded24h && ms > 0 && ms <= 25 * 3600000 && ms >= 23 * 3600000) {
       try {
         await sendWhatsApp(appt.phone, `Hi ${name}! Reminder: your ${service} is tomorrow at ${appt.time}. Reply if you need to reschedule.`);
         appt.reminded24h = true; changed = true;
         logActivity({ type: "reminder", phone: appt.phone, window: "24h" });
       } catch (_) {}
     }
-    if (!appt.reminded1h && ms > 0 && ms <= 65 * 60000 && ms >= 55 * 60000) {
+    if (process.env.REMINDER_1H !== "false" && !appt.reminded1h && ms > 0 && ms <= 65 * 60000 && ms >= 55 * 60000) {
       try {
         await sendWhatsApp(appt.phone, `Hi ${name}! Your ${service} is in about 1 hour. See you soon! 👋`);
         appt.reminded1h = true; changed = true;
         logActivity({ type: "reminder", phone: appt.phone, window: "1h" });
       } catch (_) {}
     }
-    if (!appt.feedbackSent && ms < -3600000 && ms > -7200000 && appt.status !== "cancelled" && appt.status !== "no-show") {
+    if (process.env.FOLLOWUP_MESSAGES !== "false" && !appt.feedbackSent && ms < -3600000 && ms > -7200000 && appt.status !== "cancelled" && appt.status !== "no-show") {
       try {
         await sendWhatsApp(appt.phone, `Hi ${name}! How was your ${service} today? Reply with a rating from 1–5 ⭐`);
         appt.feedbackSent = true; changed = true;
@@ -958,6 +1006,7 @@ async function runReminderCheck() {
 }
 
 setInterval(runReminderCheck, 60 * 1000);
+
 
 // ── Start ─────────────────────────────────────────────────────────────────────
 applyPendingUpdate();

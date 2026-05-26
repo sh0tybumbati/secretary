@@ -7,6 +7,7 @@
     "start": "node index.js",
     "build": "pkg . --target node18-win-x64 --output dist/secretary.exe",
     "build:linux": "pkg . --target node18-linux-x64 --output dist/secretary-linux",
+    "build:mac": "pkg . --target node18-macos-x64 --output dist/secretary-macos",
     "tauri": "tauri",
     "tauri:build": "tauri build",
     "tauri:icon": "tauri icon"
@@ -22,7 +23,7 @@
   },
   "pkg": {
     "assets": ["public/**/*", "public/icon.png", "version.json"],
-    "targets": ["node18-win-x64", "node18-linux-x64"],
+    "targets": ["node18-win-x64", "node18-linux-x64", "node18-macos-x64"],
     "outputPath": "dist"
   }
 }

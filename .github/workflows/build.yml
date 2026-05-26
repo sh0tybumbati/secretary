@@ -29,6 +29,7 @@ jobs:
         run: |
           npx @yao-pkg/pkg . --target node18-win-x64 --output dist/secretary.exe
           npx @yao-pkg/pkg . --target node18-linux-x64 --output dist/secretary-linux
+          npx @yao-pkg/pkg . --target node18-macos-x64 --output dist/secretary-macos
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
@@ -51,7 +52,8 @@ jobs:
             3. Fill in your WhatsApp token, phone ID, and business details
             4. Run the binary (`secretary.exe` on Windows, `./secretary-linux` on Linux)
 
-            Linux: `chmod +x secretary-linux` before first run
+            Linux/macOS: `chmod +x secretary-linux` / `chmod +x secretary-macos` before first run
           files: |
             dist/secretary.exe
             dist/secretary-linux
+            dist/secretary-macos
