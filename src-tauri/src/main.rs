@@ -22,7 +22,7 @@ fn main() {
         .plugin(tauri_plugin_shell::init())
         .setup(|app| {
             // Launch the secretary server as a sidecar
-            app.shell().sidecar("secretary")?.spawn()?;
+            app.shell().sidecar("secretary-server")?.spawn()?;
 
             let window = app.get_webview_window("main").unwrap();
 
