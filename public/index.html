@@ -1358,6 +1358,27 @@
         </div>
 
         <div class="settings-section full">
+          <div class="section-label">Language</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;align-items:start">
+            <div class="field">
+              <label>Preferred Language</label>
+              <input type="text" id="s-PREFERRED_LANGUAGE" placeholder="English">
+              <div class="field-hint">The language the bot defaults to</div>
+            </div>
+            <div style="background:var(--raised);border:1px solid var(--border);border-radius:8px;padding:14px 16px;display:flex;align-items:center;justify-content:space-between">
+              <div>
+                <div style="font-size:13px;font-weight:600;margin-bottom:3px">Auto-detect Language</div>
+                <div style="font-family:var(--mono);font-size:10px;color:var(--text-muted)">Reply in customer's language</div>
+              </div>
+              <label class="toggle-wrap">
+                <input type="checkbox" id="s-AUTO_DETECT_LANGUAGE">
+                <span class="toggle-track"><span class="toggle-thumb"></span></span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-section full">
           <div class="section-label">LLM Connection &amp; Server</div>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:16px;align-items:start">
             <div class="field">
@@ -2019,10 +2040,12 @@ async function loadSettings() {
       const el = document.getElementById('s-' + k);
       if (el) el.value = s[k] || '';
     });
-    ['REMINDER_24H','REMINDER_1H','FOLLOWUP_MESSAGES'].forEach(k => {
+    ['REMINDER_24H','REMINDER_1H','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE'].forEach(k => {
       const el = document.getElementById('s-' + k);
       if (el) el.checked = s[k] === 'true';
     });
+    const langEl = document.getElementById('s-PREFERRED_LANGUAGE');
+    if (langEl) langEl.value = s.PREFERRED_LANGUAGE || 'English';
     currentModel = s.LM_MODEL || '';
     document.getElementById('s-LM_MODEL-text').value = currentModel;
 
@@ -2086,13 +2109,13 @@ async function loadModels() {
 async function saveSettings() {
   const keys = ['BUSINESS_NAME','SERVICES','BUSINESS_HOURS','WHATSAPP_TOKEN',
                  'WHATSAPP_PHONE_ID','VERIFY_TOKEN','OWNER_PHONE','LM_STUDIO_URL',
-                 'LLM_PROVIDER','LLM_API_KEY','PORT'];
+                 'LLM_PROVIDER','LLM_API_KEY','PORT','PREFERRED_LANGUAGE'];
   const settings = {};
   keys.forEach(k => {
     const el = document.getElementById('s-' + k);
     if (el) settings[k] = el.value;
   });
-  ['REMINDER_24H','REMINDER_1H','FOLLOWUP_MESSAGES'].forEach(k => {
+  ['REMINDER_24H','REMINDER_1H','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE'].forEach(k => {
     const el = document.getElementById('s-' + k);
     if (el) settings[k] = el.checked ? 'true' : 'false';
   });

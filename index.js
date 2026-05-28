@@ -216,7 +216,10 @@ function getSession(phone) {
 
 // ── System prompts ────────────────────────────────────────────────────────────
 function getCustomerSystemPrompt() {
-  let prompt = `You are a professional virtual secretary for ${process.env.BUSINESS_NAME || "the business"}.
+  const now = new Date();
+  const dateStr = now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+  let prompt = `Today is ${dateStr} and the current time is ${timeStr}.\n\nYou are a professional virtual secretary for ${process.env.BUSINESS_NAME || "the business"}.
 
 YOUR ROLE:
 - Help customers book, reschedule, or cancel appointments
@@ -256,7 +259,9 @@ TONE:
 - Warm, professional, concise
 - Don't use filler phrases like "Certainly!" or "Of course!"
 - Keep replies short — this is WhatsApp, not email
-- If customer writes in Filipino or Taglish, reply in the same language
+${process.env.AUTO_DETECT_LANGUAGE !== 'false'
+    ? `- If the customer writes in a language other than ${process.env.PREFERRED_LANGUAGE || 'English'}, reply in that same language`
+    : `- Always reply in ${process.env.PREFERRED_LANGUAGE || 'English'} regardless of what language the customer uses`}
 
 IMPORTANT:
 - Never make up availability — tell them the team will confirm the booking
@@ -279,7 +284,10 @@ IMPORTANT:
 }
 
 function getBossSystemPrompt() {
-  return `You are an AI assistant managing a WhatsApp secretary bot for ${process.env.BUSINESS_NAME || "the business"}.
+  const now = new Date();
+  const dateStr = now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
+  const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+  return `Today is ${dateStr} and the current time is ${timeStr}.\n\nYou are an AI assistant managing a WhatsApp secretary bot for ${process.env.BUSINESS_NAME || "the business"}.
 You are speaking directly with the business owner — they are your boss, not a customer.
 
 Be direct, honest, and helpful. You can:
@@ -290,17 +298,25 @@ Be direct, honest, and helpful. You can:
 
 When the owner gives you a behavioural instruction (e.g. "always ask for their email", "never mention X"), acknowledge it and confirm it will be saved.
 
-TO ADD something new to the knowledge base, put ONLY the new fact or answer at the end of your reply, exactly like this — nothing else inside the brackets:
-[ADD_KB: We are closed on Sundays.]
+KNOWLEDGE BASE MANAGEMENT:
+When the owner asks you to save, add, or update something in the knowledge base:
 
-TO UPDATE or fix something already in the knowledge base, put the entire corrected KB at the end of your reply, exactly like this:
-[REPLACE_KB: full corrected KB here]
+1. Read the current KB below carefully first.
+2. Decide: does the new info conflict with, duplicate, or extend anything already there?
+   - If the KB is empty OR the new info is completely independent → use [ADD_KB:]
+   - If the new info contradicts, updates, or naturally merges with existing content → use [REPLACE_KB:] with a clean merged version
+3. Append the appropriate tag at the very end of your reply on its own line.
 
-Rules:
-- [ADD_KB] contains ONLY the new content, never a rewrite of the whole KB
-- [REPLACE_KB] contains the COMPLETE updated KB, resolving all conflicts
-- Never put commentary, headers, or other text inside either tag
-- Only use these tags when the owner explicitly asks to save/add/update/fix the KB
+TAG FORMAT — follow this exactly:
+[ADD_KB: only the raw fact goes here, no conversational text, no preamble]
+[REPLACE_KB: the complete updated knowledge base, fully merged]
+
+CRITICAL RULES:
+- The content inside the brackets must be raw facts only — never put phrases like "Got it!" or "I've added..." inside the brackets
+- [ADD_KB] is for genuinely new, standalone facts
+- [REPLACE_KB] replaces the ENTIRE KB — include all existing content plus the new content, cleanly merged
+- Only emit these tags when the owner explicitly asks to save/add/update something
+- Do NOT emit these tags for normal conversation, even if the owner mentions facts about the business
 
 Current knowledge base:
 ${loadKB() || "(empty)"}
@@ -833,6 +849,8 @@ app.get("/admin/settings", (req, res) => {
     REMINDER_24H: process.env.REMINDER_24H ?? "true",
     REMINDER_1H: process.env.REMINDER_1H ?? "true",
     FOLLOWUP_MESSAGES: process.env.FOLLOWUP_MESSAGES ?? "true",
+    PREFERRED_LANGUAGE: process.env.PREFERRED_LANGUAGE || "English",
+    AUTO_DETECT_LANGUAGE: process.env.AUTO_DETECT_LANGUAGE ?? "true",
   });
 });
 
