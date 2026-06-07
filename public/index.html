@@ -1389,6 +1389,7 @@
                 <option value="anthropic">Anthropic</option>
                 <option value="groq">Groq</option>
                 <option value="gemini">Gemini</option>
+                <option value="nvidia">NVIDIA (build.nvidia.com)</option>
               </select>
             </div>
             <div class="field" id="llm-url-field">
@@ -1403,7 +1404,7 @@
               <label style="display:block;font-size:12px;font-weight:600;color:var(--text-dim);margin-bottom:6px;letter-spacing:0.2px">Model</label>
               <div class="model-row">
                 <div class="field">
-                  <select id="s-LM_MODEL-select" style="display:none"></select>
+                  <select id="s-LM_MODEL-select" style="display:none" onchange="onModelSelectChange()"></select>
                   <input type="text" id="s-LM_MODEL-text" placeholder="model-name">
                 </div>
                 <button id="refresh-models-btn" onclick="loadModels()" title="Refresh models">↻ Refresh</button>
@@ -2064,15 +2065,57 @@ async function loadSettings() {
   } catch(e) {}
 }
 
+// Common build.nvidia.com catalog slugs. Catalog changes often, so a
+// "Custom…" option always lets the user type any slug manually.
+const NVIDIA_MODELS = [
+  'meta/llama-3.3-70b-instruct',
+  'meta/llama-3.1-8b-instruct',
+  'meta/llama-3.1-70b-instruct',
+  'meta/llama-4-maverick-17b-128e-instruct',
+  'nvidia/llama-3.1-nemotron-70b-instruct',
+  'nvidia/llama-3.3-nemotron-super-49b-v1.5',
+  'nvidia/nvidia-nemotron-nano-9b-v2',
+  'deepseek-ai/deepseek-v4-flash',
+  'deepseek-ai/deepseek-v4-pro',
+  'qwen/qwen3.5-122b-a10b',
+  'mistralai/mistral-large-2-instruct',
+  'mistralai/mixtral-8x7b-instruct-v0.1',
+  'google/gemma-3-12b-it',
+  'microsoft/phi-4-mini-instruct',
+];
+
 function onProviderChange() {
   const p = document.getElementById('s-LLM_PROVIDER').value;
   const isLocal = p === 'local';
+  const sel = document.getElementById('s-LM_MODEL-select');
+  const txt = document.getElementById('s-LM_MODEL-text');
   document.getElementById('llm-url-field').style.display = isLocal ? '' : 'none';
   document.getElementById('llm-key-field').style.display = isLocal ? 'none' : '';
   document.getElementById('refresh-models-btn').style.display = isLocal ? '' : 'none';
-  if (!isLocal) {
-    document.getElementById('s-LM_MODEL-select').style.display = 'none';
-    document.getElementById('s-LM_MODEL-text').style.display = '';
+
+  if (p === 'nvidia') {
+    const cur = txt.value || currentModel || '';
+    const inList = NVIDIA_MODELS.includes(cur);
+    sel.innerHTML = NVIDIA_MODELS.map(m =>
+      `<option value="${escAttr(m)}" ${m === cur ? 'selected' : ''}>${escHtml(m)}</option>`
+    ).join('') + `<option value="__custom__" ${!inList ? 'selected' : ''}>✏️ Custom…</option>`;
+    sel.style.display = 'block';
+    txt.style.display = inList ? 'none' : '';
+  } else if (!isLocal) {
+    sel.style.display = 'none';
+    txt.style.display = '';
+  }
+}
+
+// Reveal the free-text box when "Custom…" is picked from a curated dropdown.
+function onModelSelectChange() {
+  const sel = document.getElementById('s-LM_MODEL-select');
+  const txt = document.getElementById('s-LM_MODEL-text');
+  if (sel.value === '__custom__') {
+    txt.style.display = '';
+    txt.focus();
+  } else {
+    txt.style.display = 'none';
   }
 }
 
@@ -2120,10 +2163,12 @@ async function saveSettings() {
     if (el) settings[k] = el.checked ? 'true' : 'false';
   });
 
-  // Model — prefer select if visible
+  // Model — prefer select if visible, but "__custom__" means use the text box
   const sel = document.getElementById('s-LM_MODEL-select');
   const txt = document.getElementById('s-LM_MODEL-text');
-  settings.LM_MODEL = sel.style.display !== 'none' ? sel.value : txt.value;
+  let model = sel.style.display !== 'none' ? sel.value : txt.value;
+  if (model === '__custom__') model = txt.value;
+  settings.LM_MODEL = model;
   currentModel = settings.LM_MODEL;
 
   try {

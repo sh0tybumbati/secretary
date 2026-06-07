@@ -28,10 +28,10 @@ jobs:
       - name: Build pkg binaries (all platforms)
         run: |
           mkdir -p sidecar-dist
-          npx @yao-pkg/pkg . --target node18-win-x64   --output sidecar-dist/secretary-x86_64-pc-windows-msvc.exe
-          npx @yao-pkg/pkg . --target node18-linux-x64 --output sidecar-dist/secretary-x86_64-unknown-linux-gnu
-          npx @yao-pkg/pkg . --target node18-macos-x64 --output sidecar-dist/secretary-x86_64-apple-darwin
-          npx @yao-pkg/pkg . --target node18-macos-arm64 --output sidecar-dist/secretary-aarch64-apple-darwin
+          npx @yao-pkg/pkg . --target node18-win-x64   --output sidecar-dist/secretary-server-x86_64-pc-windows-msvc.exe
+          npx @yao-pkg/pkg . --target node18-linux-x64 --output sidecar-dist/secretary-server-x86_64-unknown-linux-gnu
+          npx @yao-pkg/pkg . --target node18-macos-x64 --output sidecar-dist/secretary-server-x86_64-apple-darwin
+          npx @yao-pkg/pkg . --target node18-macos-arm64 --output sidecar-dist/secretary-server-aarch64-apple-darwin
 
       - uses: actions/upload-artifact@v4
         with:
@@ -50,22 +50,22 @@ jobs:
           - name: Windows
             os: windows-latest
             target: x86_64-pc-windows-msvc
-            sidecar: secretary-x86_64-pc-windows-msvc.exe
+            sidecar: secretary-server-x86_64-pc-windows-msvc.exe
 
           - name: Linux
             os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-            sidecar: secretary-x86_64-unknown-linux-gnu
+            sidecar: secretary-server-x86_64-unknown-linux-gnu
 
           - name: macOS (Apple Silicon)
             os: macos-latest
             target: aarch64-apple-darwin
-            sidecar: secretary-aarch64-apple-darwin
+            sidecar: secretary-server-aarch64-apple-darwin
 
           - name: macOS (Intel)
             os: macos-13
             target: x86_64-apple-darwin
-            sidecar: secretary-x86_64-apple-darwin
+            sidecar: secretary-server-x86_64-apple-darwin
 
     runs-on: ${{ matrix.os }}
 

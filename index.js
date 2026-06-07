@@ -343,6 +343,9 @@ async function callOpenAICompat(messages, maxTokens, temperature) {
   } else if (provider === "groq") {
     baseUrl = "https://api.groq.com/openai";
     headers = { Authorization: `Bearer ${process.env.LLM_API_KEY}` };
+  } else if (provider === "nvidia") {
+    baseUrl = "https://integrate.api.nvidia.com";
+    headers = { Authorization: `Bearer ${process.env.LLM_API_KEY}` };
   } else {
     baseUrl = process.env.LM_STUDIO_URL || "http://localhost:1234";
     headers = {};
