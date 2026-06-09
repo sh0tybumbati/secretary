@@ -50,22 +50,22 @@ jobs:
           - name: Windows
             os: windows-latest
             target: x86_64-pc-windows-msvc
+            rust_targets: x86_64-pc-windows-msvc
             sidecar: secretary-server-x86_64-pc-windows-msvc.exe
 
           - name: Linux
             os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
+            rust_targets: x86_64-unknown-linux-gnu
             sidecar: secretary-server-x86_64-unknown-linux-gnu
 
-          - name: macOS (Apple Silicon)
+          # One universal2 build on Apple Silicon runners (Intel macos-13
+          # runners are deprecated/scarce). Covers both Intel & Apple Silicon.
+          - name: macOS (Universal)
             os: macos-latest
-            target: aarch64-apple-darwin
-            sidecar: secretary-server-aarch64-apple-darwin
-
-          - name: macOS (Intel)
-            os: macos-13
-            target: x86_64-apple-darwin
-            sidecar: secretary-server-x86_64-apple-darwin
+            target: universal-apple-darwin
+            rust_targets: x86_64-apple-darwin,aarch64-apple-darwin
+            macos_universal: true
 
     runs-on: ${{ matrix.os }}
 
@@ -79,7 +79,7 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.rust_targets }}
 
       - name: Install Linux system dependencies
         if: matrix.os == 'ubuntu-22.04'
@@ -102,9 +102,21 @@ jobs:
           name: sidecar-binaries
           path: src-tauri/binaries/
 
-      - name: Make sidecar executable (non-Windows)
-        if: matrix.os != 'windows-latest'
+      - name: Make sidecar executable (Linux)
+        if: matrix.sidecar && matrix.os != 'windows-latest'
         run: chmod +x src-tauri/binaries/${{ matrix.sidecar }}
+
+      # Fuse the two arch-specific pkg sidecars into one universal Mach-O so
+      # the universal-apple-darwin Tauri build can bundle a single binary.
+      - name: Create universal macOS sidecar
+        if: matrix.macos_universal
+        run: |
+          lipo -create \
+            src-tauri/binaries/secretary-server-x86_64-apple-darwin \
+            src-tauri/binaries/secretary-server-aarch64-apple-darwin \
+            -output src-tauri/binaries/secretary-server-universal-apple-darwin
+          chmod +x src-tauri/binaries/secretary-server-universal-apple-darwin
+          lipo -info src-tauri/binaries/secretary-server-universal-apple-darwin
 
       - name: Generate app icons
         shell: bash
@@ -125,9 +137,13 @@ jobs:
 
             **Windows:** download `.msi` or `.exe` installer
             **Linux:** download `.AppImage` (portable) or `.deb`
-            **macOS:** download `.dmg`
+            **macOS:** download the universal `.dmg` (runs on both Apple Silicon & Intel)
 
             The server, admin panel, and all features are bundled — just open the app.
+
+            > Apps are unsigned. macOS: if Gatekeeper blocks it, run
+            > `xattr -dr com.apple.quarantine /Applications/Secretary.app`.
+            > Windows: SmartScreen → *More info → Run anyway*.
           releaseDraft: false
           prerelease: false
           args: --target ${{ matrix.target }}
