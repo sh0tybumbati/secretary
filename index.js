@@ -228,7 +228,7 @@ function getSession(phone) {
 }
 
 // ── System prompts ────────────────────────────────────────────────────────────
-function getCustomerSystemPrompt() {
+function getCustomerSystemPrompt(phone) {
   const now = new Date();
   const dateStr = now.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
   const timeStr = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
@@ -290,6 +290,18 @@ IMPORTANT:
     prompt += `\n\nKNOWLEDGE BASE:\n${kb}`;
     if (process.env.STRICT_MODE === "true") {
       prompt += `\n\nSTRICT MODE: You may ONLY answer questions covered in the knowledge base above. If a customer asks something not addressed there, do not guess or make up an answer — tell them you'll connect them with the team and add [ESCALATE] at the end of your reply.`;
+    }
+  }
+
+  if (phone && phone !== "__preview__") {
+    const mine = loadAppointments().filter((a) => a.phone === phone);
+    const notes = (loadNotes()[phone] || []).map((n) => `- ${n.note}`).join("\n");
+    const upcoming = mine.filter((a) => a.status !== "cancelled")
+      .map((a) => `- ${a.service} on ${a.date} ${a.time} (id ${a.id})`).join("\n");
+    if (upcoming || notes) {
+      prompt += `\n\nCUSTOMER CONTEXT (this customer, ${phone}):`;
+      if (upcoming) prompt += `\nUpcoming appointments:\n${upcoming}`;
+      if (notes) prompt += `\nSaved notes:\n${notes}`;
     }
   }
 
