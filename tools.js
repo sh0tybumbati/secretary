@@ -79,6 +79,9 @@ function bookAppointmentDef(deps) {
       required: ["name", "service", "date", "time"],
     },
     handler: async (args, ctx) => {
+      // When auto-confirm is off, record the booking as "pending" so it is
+      // distinguishable in the dashboard (it still occupies the slot).
+      const status = deps.getConfig().autoConfirm ? "booked" : "pending";
       const appt = {
         id: deps.makeId(),
         customerName: args.name,
@@ -90,7 +93,7 @@ function bookAppointmentDef(deps) {
         price: args.price || "",
         notes: "",
         bookedByBot: true,
-        status: "booked",
+        status,
         createdAt: new Date().toISOString(),
       };
       const list = deps.loadAppointments();

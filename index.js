@@ -404,7 +404,7 @@ async function callGemini(messages, maxTokens, temperature) {
 
 // ── WhatsApp send ─────────────────────────────────────────────────────────────
 async function sendWhatsApp(to, text) {
-  const cleanText = text.replace(/\[ESCALATE\]/gi, "").trim();
+  const cleanText = (text || "").trim();
   await axios.post(
     `https://graph.facebook.com/v19.0/${process.env.WHATSAPP_PHONE_ID}/messages`,
     {

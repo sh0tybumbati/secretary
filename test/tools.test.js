@@ -205,4 +205,15 @@ test("replace_kb overwrites the whole knowledge base; add_kb appends", async () 
   assert.equal(kb, "fresh merged kb");
 });
 
+test("book_appointment marks status 'pending' when autoConfirm is off", async () => {
+  const deps = makeDeps({ getConfig: () => ({ businessHours: "9AM-6PM", slotMinutes: 30, autoConfirm: false }) });
+  const reg = createToolRegistry(deps);
+  const r = await reg.dispatch(
+    "book_appointment",
+    { name: "A", service: "S", date: "2026-06-12", time: "10:00" },
+    { phone: "111", channel: "customer" }
+  );
+  assert.equal(r.appointment.status, "pending");
+});
+
 module.exports = { makeDeps };
