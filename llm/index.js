@@ -1,6 +1,6 @@
 // Provider-agnostic tool-execution loop.
 // complete(messages, toolSchemas) -> { text, toolCalls:[{id,name,args}] }
-// dispatch(name, args, id) -> result object
+// dispatch(name, args) -> result object (controller closure binds phone/channel)
 async function runAgent({ messages, complete, dispatch, schemas = [], maxIterations = 4 }) {
   const actions = [];
   const working = messages.slice();

@@ -494,17 +494,18 @@ const capabilityCache = makeCapabilityCache();
 
 // Native complete(messages, schemas) for the active provider. Throws tools-shaped
 // errors so the factory can downgrade. Reuses the same axios endpoints as call*.
-function buildNativeComplete() {
+function buildNativeComplete(maxTokens = 600) {
   const provider = process.env.LLM_PROVIDER || "local";
   const model = process.env.LM_MODEL || "local-model";
 
   if (provider === "anthropic") {
     return async (messages, schemas) => {
       const { system, messages: amsgs } = nativeT.toAnthropicMessages(messages);
-      const body = { model, max_tokens: 600, system, messages: amsgs };
+      const body = { model, max_tokens: maxTokens, temperature: 0.4, system, messages: amsgs };
       if (schemas.length) body.tools = nativeT.toAnthropicTools(schemas);
       const { data } = await axios.post("https://api.anthropic.com/v1/messages", body, {
         headers: { "x-api-key": process.env.LLM_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+        timeout: 60000,
       });
       return nativeT.normalizeAnthropic(data);
     };
@@ -515,8 +516,9 @@ function buildNativeComplete() {
       const body = { contents };
       if (system) body.systemInstruction = { parts: [{ text: system }] };
       if (schemas.length) body.tools = nativeT.toGeminiTools(schemas);
+      body.generationConfig = { maxOutputTokens: maxTokens, temperature: 0.4 };
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.LLM_API_KEY}`;
-      const { data } = await axios.post(url, body, { headers: { "content-type": "application/json" } });
+      const { data } = await axios.post(url, body, { headers: { "content-type": "application/json" }, timeout: 60000 });
       return nativeT.normalizeGemini(data);
     };
   }
@@ -527,28 +529,29 @@ function buildNativeComplete() {
     else if (provider === "groq") { baseUrl = "https://api.groq.com/openai"; headers.Authorization = `Bearer ${process.env.LLM_API_KEY}`; }
     else if (provider === "nvidia") { baseUrl = "https://integrate.api.nvidia.com"; headers.Authorization = `Bearer ${process.env.LLM_API_KEY}`; }
     else { baseUrl = process.env.LM_STUDIO_URL || "http://localhost:1234"; }
-    const body = { model, messages: nativeT.toOpenAIMessages(messages), temperature: 0.4, max_tokens: 600 };
+    const body = { model, messages: nativeT.toOpenAIMessages(messages), temperature: 0.4, max_tokens: maxTokens };
     if (schemas.length) { body.tools = nativeT.toOpenAITools(schemas); body.tool_choice = "auto"; }
-    const { data } = await axios.post(`${baseUrl}/v1/chat/completions`, body, { headers });
+    const { data } = await axios.post(`${baseUrl}/v1/chat/completions`, body, { headers, timeout: 60000 });
     return nativeT.normalizeOpenAI(data);
   };
 }
 
 // JSON fallback raw caller: a plain chat completion returning the assistant string.
-function buildJsonComplete() {
+function buildJsonComplete(maxTokens = 600) {
   return makeJsonComplete(async (flatMessages) => {
     // Reuse the existing single-shot path (handles every provider's plain chat).
-    return await callLLM(flatMessages, 600, 0.4);
+    return await callLLM(flatMessages, maxTokens, 0.4);
   });
 }
 
 // One entry point the routes call.
-async function runConversation({ messages, channel, phone, maxTokens }) {
+async function runConversation({ messages, channel, phone, maxTokens = 600 }) {
   const provider = process.env.LLM_PROVIDER || "local";
   const model = process.env.LM_MODEL || "local-model";
   const complete = makeComplete({
     provider, model, cache: capabilityCache,
-    buildNative: buildNativeComplete, buildJson: buildJsonComplete,
+    buildNative: () => buildNativeComplete(maxTokens),
+    buildJson: () => buildJsonComplete(maxTokens),
   });
   const schemas = toolRegistry.schemasForChannel(channel);
   const dispatch = (name, args) => toolRegistry.dispatch(name, args, { phone, channel });
