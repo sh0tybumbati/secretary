@@ -49,6 +49,7 @@ function createToolRegistry(deps) {
 function buildToolDefs(deps) {
   return [
     bookAppointmentDef(deps),
+    lookupAppointmentDef(deps),
     addKbDef(deps),
   ];
 }
@@ -90,6 +91,22 @@ function bookAppointmentDef(deps) {
       list.push(appt);
       deps.saveAppointments(list);
       return { booked: true, appointment: appt };
+    },
+  };
+}
+
+// ── lookup_appointment ─────────────────────────────────────────────────────
+function lookupAppointmentDef(deps) {
+  return {
+    name: "lookup_appointment",
+    description: "Find the current customer's existing upcoming appointments. Use before rescheduling or cancelling.",
+    channels: ["customer"],
+    parameters: { type: "object", properties: {}, required: [] },
+    handler: async (_args, ctx) => {
+      const mine = deps.loadAppointments()
+        .filter((a) => a.phone === ctx.phone && a.status !== "cancelled")
+        .sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
+      return { appointments: mine };
     },
   };
 }

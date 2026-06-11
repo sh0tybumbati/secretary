@@ -89,4 +89,17 @@ test("book_appointment ignores a phone passed in args (ctx wins)", async () => {
   assert.equal(r.appointment.phone, "OWNERPHONE");
 });
 
+test("lookup_appointment returns only the caller's upcoming, non-cancelled appts", async () => {
+  const deps = makeDeps();
+  deps.saveAppointments([
+    { id: "a", phone: "111", service: "Haircut", date: "2026-06-12", time: "10:00", status: "booked" },
+    { id: "b", phone: "222", service: "Color", date: "2026-06-12", time: "11:00", status: "booked" },
+    { id: "c", phone: "111", service: "Shave", date: "2026-06-13", time: "09:00", status: "cancelled" },
+  ]);
+  const reg = createToolRegistry(deps);
+  const r = await reg.dispatch("lookup_appointment", {}, { phone: "111", channel: "customer" });
+  assert.equal(r.appointments.length, 1);
+  assert.equal(r.appointments[0].id, "a");
+});
+
 module.exports = { makeDeps };
