@@ -78,4 +78,15 @@ test("add_kb (happy path) appends the trimmed fact and returns saved", async () 
   assert.equal(kb, "Open on Sundays");
 });
 
+test("book_appointment ignores a phone passed in args (ctx wins)", async () => {
+  const deps = makeDeps();
+  const reg = createToolRegistry(deps);
+  const r = await reg.dispatch(
+    "book_appointment",
+    { name: "X", service: "Y", date: "2026-06-12", time: "10:00", phone: "ATTACKER" },
+    { phone: "OWNERPHONE", channel: "customer" }
+  );
+  assert.equal(r.appointment.phone, "OWNERPHONE");
+});
+
 module.exports = { makeDeps };
