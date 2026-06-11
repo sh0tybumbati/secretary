@@ -54,6 +54,7 @@ function buildToolDefs(deps) {
     rescheduleAppointmentDef(deps),
     cancelAppointmentDef(deps),
     escalateDef(deps),
+    saveNoteDef(deps),
     addKbDef(deps),
   ];
 }
@@ -233,6 +234,27 @@ function escalateDef(deps) {
     handler: async (args, ctx) => {
       deps.pushPending({ question: args.reason, phone: ctx.phone, timestamp: new Date().toISOString() });
       return { escalated: true };
+    },
+  };
+}
+
+// ── save_customer_note ────────────────────────────────────────────────────
+function saveNoteDef(deps) {
+  return {
+    name: "save_customer_note",
+    description: "Save a short note about this customer's preferences for future conversations.",
+    channels: ["customer"],
+    parameters: {
+      type: "object",
+      properties: { note: { type: "string", description: "Preference or fact about this customer" } },
+      required: ["note"],
+    },
+    handler: async (args, ctx) => {
+      const notes = deps.loadNotes();
+      if (!notes[ctx.phone]) notes[ctx.phone] = [];
+      notes[ctx.phone].push({ ts: new Date().toISOString(), note: args.note.trim() });
+      deps.saveNotes(notes);
+      return { saved: true };
     },
   };
 }

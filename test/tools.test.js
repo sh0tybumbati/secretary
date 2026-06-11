@@ -182,4 +182,15 @@ test("escalate_to_human pushes to the pending queue", async () => {
   assert.equal(pushed[0].question, "angry customer");
 });
 
+test("save_customer_note appends a timestamped note keyed by phone", async () => {
+  let store = {};
+  const deps = makeDeps({ loadNotes: () => store, saveNotes: (v) => { store = v; } });
+  const reg = createToolRegistry(deps);
+  const r = await reg.dispatch("save_customer_note", { note: "Prefers morning slots" }, { phone: "111", channel: "customer" });
+  assert.equal(r.saved, true);
+  assert.equal(store["111"].length, 1);
+  assert.equal(store["111"][0].note, "Prefers morning slots");
+  assert.ok(store["111"][0].ts);
+});
+
 module.exports = { makeDeps };
