@@ -193,4 +193,15 @@ test("save_customer_note appends a timestamped note keyed by phone", async () =>
   assert.ok(store["111"][0].ts);
 });
 
+test("replace_kb overwrites the whole knowledge base; add_kb appends", async () => {
+  let kb = "old";
+  const deps = makeDeps({ appendKB: (t) => { kb += "\n\n" + t; }, replaceKB: (t) => { kb = t; } });
+  const reg = createToolRegistry(deps);
+  await reg.dispatch("add_kb", { fact: "new fact" }, { channel: "owner", phone: "owner" });
+  assert.equal(kb, "old\n\nnew fact");
+  const r = await reg.dispatch("replace_kb", { content: "fresh merged kb" }, { channel: "owner", phone: "owner" });
+  assert.equal(r.saved, true);
+  assert.equal(kb, "fresh merged kb");
+});
+
 module.exports = { makeDeps };

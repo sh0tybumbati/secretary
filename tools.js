@@ -56,6 +56,7 @@ function buildToolDefs(deps) {
     escalateDef(deps),
     saveNoteDef(deps),
     addKbDef(deps),
+    replaceKbDef(deps),
   ];
 }
 
@@ -272,6 +273,24 @@ function addKbDef(deps) {
     },
     handler: async (args) => {
       deps.appendKB(args.fact.trim());
+      return { saved: true };
+    },
+  };
+}
+
+// ── replace_kb (owner) ────────────────────────────────────────────────────
+function replaceKbDef(deps) {
+  return {
+    name: "replace_kb",
+    description: "Replace the entire knowledge base with a clean merged version (use when new info updates or conflicts with existing content).",
+    channels: ["owner"],
+    parameters: {
+      type: "object",
+      properties: { content: { type: "string", description: "The complete updated knowledge base" } },
+      required: ["content"],
+    },
+    handler: async (args) => {
+      deps.replaceKB(args.content.trim());
       return { saved: true };
     },
   };
