@@ -53,6 +53,7 @@ function buildToolDefs(deps) {
     checkAvailabilityDef(deps),
     rescheduleAppointmentDef(deps),
     cancelAppointmentDef(deps),
+    escalateDef(deps),
     addKbDef(deps),
   ];
 }
@@ -214,6 +215,24 @@ function cancelAppointmentDef(deps) {
       list[idx] = { ...list[idx], status: "cancelled", cancelledAt: new Date().toISOString() };
       deps.saveAppointments(list);
       return { cancelled: true, appointment: list[idx] };
+    },
+  };
+}
+
+// ── escalate_to_human ──────────────────────────────────────────────────────
+function escalateDef(deps) {
+  return {
+    name: "escalate_to_human",
+    description: "Hand the conversation to a human team member when the customer is upset or the request is beyond you.",
+    channels: ["customer"],
+    parameters: {
+      type: "object",
+      properties: { reason: { type: "string", description: "Short reason for escalation" } },
+      required: ["reason"],
+    },
+    handler: async (args, ctx) => {
+      deps.pushPending({ question: args.reason, phone: ctx.phone, timestamp: new Date().toISOString() });
+      return { escalated: true };
     },
   };
 }

@@ -171,4 +171,15 @@ test("cancel_appointment refuses another customer's appt", async () => {
   assert.match(r.error, /not found/i);
 });
 
+test("escalate_to_human pushes to the pending queue", async () => {
+  const pushed = [];
+  const deps = makeDeps({ pushPending: (item) => pushed.push(item) });
+  const reg = createToolRegistry(deps);
+  const r = await reg.dispatch("escalate_to_human", { reason: "angry customer" }, { phone: "111", channel: "customer" });
+  assert.equal(r.escalated, true);
+  assert.equal(pushed.length, 1);
+  assert.equal(pushed[0].phone, "111");
+  assert.equal(pushed[0].question, "angry customer");
+});
+
 module.exports = { makeDeps };
