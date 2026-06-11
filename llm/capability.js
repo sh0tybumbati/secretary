@@ -9,7 +9,7 @@ function isToolsError(err) {
   if (status !== 400 && status !== 422) return false;
   let body = err.response?.data;
   if (body && typeof body === "object") body = JSON.stringify(body);
-  return /tool|function[- ]?call/i.test(String(body || ""));
+  return /tool|function[_\- ]?call/i.test(String(body || ""));
 }
 
 function makeCapabilityCache() {

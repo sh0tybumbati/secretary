@@ -49,7 +49,8 @@ test("makeJsonComplete renders tool results back as readable text", async () => 
 });
 
 const { normalizeOpenAI, normalizeAnthropic, normalizeGemini,
-        toOpenAITools, toAnthropicTools, toGeminiTools } = require("../llm/transport-native");
+        toOpenAITools, toAnthropicTools, toGeminiTools,
+        toOpenAIMessages, toAnthropicMessages, toGeminiContents } = require("../llm/transport-native");
 
 test("normalizeOpenAI maps tool_calls to the internal shape", () => {
   const resp = { choices: [{ message: { content: null, tool_calls: [
@@ -151,4 +152,50 @@ test("factory uses json transport directly for local provider", async () => {
   const out = await complete([{ role: "user", content: "hi" }], []);
   assert.equal(out.text, "local ok");
   assert.equal(jsonCalls, 1);
+});
+
+test("toAnthropicMessages batches consecutive tool results into one user turn", () => {
+  const messages = [
+    { role: "system", content: "sys" },
+    { role: "user", content: "hi" },
+    { role: "assistant", content: "", toolCalls: [{ id: "t1", name: "a", args: {} }, { id: "t2", name: "b", args: {} }] },
+    { role: "tool", toolCallId: "t1", name: "a", content: '{"ok":1}' },
+    { role: "tool", toolCallId: "t2", name: "b", content: '{"ok":2}' },
+  ];
+  const { system, messages: out } = toAnthropicMessages(messages);
+  assert.equal(system, "sys");
+  // user "hi", assistant tool_use, then ONE user turn with two tool_result blocks
+  assert.equal(out.length, 3);
+  assert.equal(out[2].role, "user");
+  assert.equal(out[2].content.length, 2);
+  assert.ok(out[2].content.every((c) => c.type === "tool_result"));
+});
+
+test("toGeminiContents batches tool results and parses response to an object", () => {
+  const messages = [
+    { role: "system", content: "sys" },
+    { role: "assistant", content: "let me check", toolCalls: [{ id: "t1", name: "a", args: {} }, { id: "t2", name: "b", args: {} }] },
+    { role: "tool", toolCallId: "t1", name: "a", content: '{"slots":["10:00"]}' },
+    { role: "tool", toolCallId: "t2", name: "b", content: '{"ok":true}' },
+  ];
+  const { contents } = toGeminiContents(messages);
+  // model turn (text + 2 functionCalls), then ONE user turn with 2 functionResponses
+  assert.equal(contents.length, 2);
+  assert.equal(contents[0].role, "model");
+  assert.equal(contents[0].parts[0].text, "let me check");
+  assert.equal(contents[1].role, "user");
+  assert.equal(contents[1].parts.length, 2);
+  assert.deepEqual(contents[1].parts[0].functionResponse.response.result, { slots: ["10:00"] }); // object, not string
+});
+
+test("toOpenAIMessages threads assistant tool_calls and tool results", () => {
+  const messages = [
+    { role: "assistant", content: "", toolCalls: [{ id: "t1", name: "a", args: { x: 1 } }] },
+    { role: "tool", toolCallId: "t1", name: "a", content: '{"ok":1}' },
+  ];
+  const out = toOpenAIMessages(messages);
+  assert.equal(out[0].tool_calls[0].id, "t1");
+  assert.equal(out[0].tool_calls[0].function.name, "a");
+  assert.equal(out[1].role, "tool");
+  assert.equal(out[1].tool_call_id, "t1");
 });

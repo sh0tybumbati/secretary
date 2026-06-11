@@ -21,7 +21,7 @@ function parseAction(text) {
     try {
       const obj = JSON.parse(raw);
       if (obj && typeof obj.tool === "string") {
-        return [{ id: "json-" + Date.now().toString(36), name: obj.tool, args: obj.args || {} }];
+        return [{ id: "json-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: obj.tool, args: obj.args || {} }];
       }
     } catch (_) {}
     return null;
@@ -32,7 +32,7 @@ function parseAction(text) {
     const bare = text.trim();
     if (bare.startsWith("{") && bare.includes('"tool"')) calls = tryParse(bare);
   }
-  if (calls) return { text: "", toolCalls: calls };
+  if (calls) return { text: fenced ? text.slice(0, fenced.index).trim() : "", toolCalls: calls };
   return { text: text.trim(), toolCalls: [] };
 }
 
@@ -55,8 +55,12 @@ function flatten(messages) {
 function makeJsonComplete(rawCall) {
   return async function complete(messages, schemas) {
     const flat = flatten(messages);
-    if (schemas && schemas.length && flat[0] && flat[0].role === "system") {
-      flat[0] = { ...flat[0], content: flat[0].content + renderToolPrompt(schemas) };
+    if (schemas && schemas.length) {
+      if (flat[0] && flat[0].role === "system") {
+        flat[0] = { ...flat[0], content: flat[0].content + renderToolPrompt(schemas) };
+      } else {
+        flat.unshift({ role: "system", content: renderToolPrompt(schemas).trimStart() });
+      }
     }
     const raw = await rawCall(flat);
     return parseAction(raw);

@@ -48,6 +48,7 @@ function toOpenAIMessages(messages) {
   });
 }
 // Anthropic: system is a top-level param; tool_use/tool_result are content blocks.
+// Consecutive tool results must be batched into ONE user message (roles must alternate).
 function toAnthropicMessages(messages) {
   const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
   const out = [];
@@ -59,7 +60,13 @@ function toAnthropicMessages(messages) {
       for (const c of m.toolCalls) content.push({ type: "tool_use", id: c.id, name: c.name, input: c.args });
       out.push({ role: "assistant", content });
     } else if (m.role === "tool") {
-      out.push({ role: "user", content: [{ type: "tool_result", tool_use_id: m.toolCallId, content: m.content }] });
+      const block = { type: "tool_result", tool_use_id: m.toolCallId, content: m.content };
+      const last = out[out.length - 1];
+      if (last && last.role === "user" && Array.isArray(last.content) && last.content.every((c) => c.type === "tool_result")) {
+        last.content.push(block);
+      } else {
+        out.push({ role: "user", content: [block] });
+      }
     } else {
       out.push({ role: m.role, content: m.content });
     }
@@ -67,15 +74,26 @@ function toAnthropicMessages(messages) {
   return { system, messages: out };
 }
 // Gemini: roles are "user"/"model"; tool calls/results are functionCall/functionResponse parts.
+// Consecutive tool results must be batched into ONE user turn, and functionResponse.response
+// must be a JSON object (not a string).
 function toGeminiContents(messages) {
   const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
   const contents = [];
   for (const m of messages) {
     if (m.role === "system") continue;
     if (m.role === "assistant" && m.toolCalls?.length) {
-      contents.push({ role: "model", parts: m.toolCalls.map((c) => ({ functionCall: { name: c.name, args: c.args } })) });
+      const parts = [];
+      if (m.content) parts.push({ text: m.content });
+      for (const c of m.toolCalls) parts.push({ functionCall: { name: c.name, args: c.args } });
+      contents.push({ role: "model", parts });
     } else if (m.role === "tool") {
-      contents.push({ role: "user", parts: [{ functionResponse: { name: m.name, response: { result: m.content } } }] });
+      const part = { functionResponse: { name: m.name, response: { result: safeJson(m.content) } } };
+      const last = contents[contents.length - 1];
+      if (last && last.role === "user" && last.parts.every((p) => p.functionResponse)) {
+        last.parts.push(part);
+      } else {
+        contents.push({ role: "user", parts: [part] });
+      }
     } else {
       contents.push({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] });
     }
