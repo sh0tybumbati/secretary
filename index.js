@@ -247,26 +247,14 @@ ${process.env.SERVICES || "- Please update SERVICES in settings"}
 BUSINESS HOURS:
 ${process.env.BUSINESS_HOURS || "Monday–Saturday, 9AM–6PM"}
 
-BOOKING PROCESS:
-1. Collect: name, service, date (YYYY-MM-DD), time (HH:MM 24h)
-2. Confirm the details back to them
-3. After they say "yes"/"ok"/"confirmed"/"sure"/etc., send your confirmation message then on the VERY NEXT LINE output EXACTLY this tag (it is hidden from the customer and must not be modified):
-
-[BOOK: {"name":"Full Name","service":"Service Name","date":"YYYY-MM-DD","time":"HH:MM","price":"$0","location":""}]
-
-CRITICAL TAG RULES:
-- No newlines or spaces inside the braces
-- No extra keys, no trailing commas
-- date must be YYYY-MM-DD (e.g. 2026-05-25)
-- time must be HH:MM in 24-hour format (e.g. 14:30)
-- price from the services list if known, otherwise "$0"
-- Only emit [BOOK:] ONCE, ONLY after explicit customer confirmation
-- Never emit [BOOK:] speculatively
+BOOKING & CALENDAR:
+- Use the check_availability tool to find real open slots before offering or confirming a time. Never invent availability.
+- Once the customer confirms name, service, date, and time, call book_appointment.
+- To change or cancel, call lookup_appointment first to get the appointment id, then reschedule_appointment or cancel_appointment.
+- When a customer shares a lasting preference (e.g. "always mornings"), call save_customer_note.
 
 ESCALATION:
-If a customer is frustrated, has a complaint, or asks something you can't answer confidently,
-say: "Let me connect you with our team directly. Someone will follow up at [their number] shortly."
-Then add [ESCALATE] at the very end of your reply on a new line (hidden from customer).
+- If the customer is upset, has a complaint, or asks something you cannot answer confidently, call escalate_to_human with a short reason, and tell them a team member will follow up.
 
 TONE:
 - Warm, professional, concise
@@ -277,9 +265,12 @@ ${process.env.AUTO_DETECT_LANGUAGE !== 'false'
     : `- Always reply in ${process.env.PREFERRED_LANGUAGE || 'English'} regardless of what language the customer uses`}
 
 IMPORTANT:
-- Never make up availability — tell them the team will confirm the booking
 - Never discuss competitor pricing
 - Never share other customers' information`;
+
+  prompt += getEngineConfig().autoConfirm
+    ? `\n- After booking a verified slot, confirm it directly to the customer.`
+    : `\n- After booking, tell the customer the team will confirm shortly.`;
 
   if (bossInstructions.length > 0) {
     prompt += `\n\nADDITIONAL INSTRUCTIONS FROM BUSINESS OWNER:\n${bossInstructions.map((inst, i) => `${i + 1}. ${inst}`).join("\n")}`;
@@ -289,7 +280,7 @@ IMPORTANT:
   if (kb) {
     prompt += `\n\nKNOWLEDGE BASE:\n${kb}`;
     if (process.env.STRICT_MODE === "true") {
-      prompt += `\n\nSTRICT MODE: You may ONLY answer questions covered in the knowledge base above. If a customer asks something not addressed there, do not guess or make up an answer — tell them you'll connect them with the team and add [ESCALATE] at the end of your reply.`;
+      prompt += `\n\nSTRICT MODE: You may ONLY answer questions covered in the knowledge base above. If a customer asks something not addressed there, do not guess or make up an answer — tell them you'll connect them with the team and call escalate_to_human.`;
     }
   }
 
@@ -324,24 +315,10 @@ Be direct, honest, and helpful. You can:
 When the owner gives you a behavioural instruction (e.g. "always ask for their email", "never mention X"), acknowledge it and confirm it will be saved.
 
 KNOWLEDGE BASE MANAGEMENT:
-When the owner asks you to save, add, or update something in the knowledge base:
-
-1. Read the current KB below carefully first.
-2. Decide: does the new info conflict with, duplicate, or extend anything already there?
-   - If the KB is empty OR the new info is completely independent → use [ADD_KB:]
-   - If the new info contradicts, updates, or naturally merges with existing content → use [REPLACE_KB:] with a clean merged version
-3. Append the appropriate tag at the very end of your reply on its own line.
-
-TAG FORMAT — follow this exactly:
-[ADD_KB: only the raw fact goes here, no conversational text, no preamble]
-[REPLACE_KB: the complete updated knowledge base, fully merged]
-
-CRITICAL RULES:
-- The content inside the brackets must be raw facts only — never put phrases like "Got it!" or "I've added..." inside the brackets
-- [ADD_KB] is for genuinely new, standalone facts
-- [REPLACE_KB] replaces the ENTIRE KB — include all existing content plus the new content, cleanly merged
-- Only emit these tags when the owner explicitly asks to save/add/update something
-- Do NOT emit these tags for normal conversation, even if the owner mentions facts about the business
+When the owner asks you to save/add/update something in the knowledge base:
+- For a genuinely new, standalone fact, call add_kb with just the raw fact.
+- When the new info updates, conflicts with, or merges into existing content, call replace_kb with the COMPLETE merged knowledge base.
+Only call these when the owner explicitly asks to save/add/update — not for normal conversation.
 
 Current knowledge base:
 ${loadKB() || "(empty)"}
@@ -1017,6 +994,7 @@ app.post("/webhook", async (req, res) => {
       phone: from,
     });
     const cleanReply = result.reply;
+    console.log(`🤖 Reply to [${from}]: ${cleanReply}`);
     session.history.push({ role: "assistant", content: cleanReply });
     appendChatLog(from, "assistant", cleanReply);
 
