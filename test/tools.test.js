@@ -153,4 +153,22 @@ test("reschedule_appointment refuses an already-taken slot", async () => {
   assert.match(r.error, /not available|taken/i);
 });
 
+test("cancel_appointment soft-cancels the caller's appt (row retained)", async () => {
+  const deps = makeDeps();
+  deps.saveAppointments([{ id: "a", phone: "111", date: "2026-06-12", time: "10:00", status: "booked" }]);
+  const reg = createToolRegistry(deps);
+  const r = await reg.dispatch("cancel_appointment", { id: "a" }, { phone: "111", channel: "customer" });
+  assert.equal(r.cancelled, true);
+  assert.equal(deps.loadAppointments().length, 1);
+  assert.equal(deps.loadAppointments()[0].status, "cancelled");
+});
+
+test("cancel_appointment refuses another customer's appt", async () => {
+  const deps = makeDeps();
+  deps.saveAppointments([{ id: "a", phone: "999", date: "2026-06-12", time: "10:00", status: "booked" }]);
+  const reg = createToolRegistry(deps);
+  const r = await reg.dispatch("cancel_appointment", { id: "a" }, { phone: "111", channel: "customer" });
+  assert.match(r.error, /not found/i);
+});
+
 module.exports = { makeDeps };

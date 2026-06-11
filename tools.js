@@ -52,6 +52,7 @@ function buildToolDefs(deps) {
     lookupAppointmentDef(deps),
     checkAvailabilityDef(deps),
     rescheduleAppointmentDef(deps),
+    cancelAppointmentDef(deps),
     addKbDef(deps),
   ];
 }
@@ -191,6 +192,28 @@ function rescheduleAppointmentDef(deps) {
       list[idx] = { ...list[idx], date: args.date, time: args.time };
       deps.saveAppointments(list);
       return { rescheduled: true, appointment: list[idx] };
+    },
+  };
+}
+
+// ── cancel_appointment ─────────────────────────────────────────────────────
+function cancelAppointmentDef(deps) {
+  return {
+    name: "cancel_appointment",
+    description: "Cancel the customer's existing appointment.",
+    channels: ["customer"],
+    parameters: {
+      type: "object",
+      properties: { id: { type: "string", description: "Appointment id from lookup_appointment" } },
+      required: ["id"],
+    },
+    handler: async (args, ctx) => {
+      const list = deps.loadAppointments();
+      const idx = list.findIndex((a) => a.id === args.id && a.phone === ctx.phone && a.status !== "cancelled");
+      if (idx === -1) return { error: "Appointment not found for this customer" };
+      list[idx] = { ...list[idx], status: "cancelled", cancelledAt: new Date().toISOString() };
+      deps.saveAppointments(list);
+      return { cancelled: true, appointment: list[idx] };
     },
   };
 }
