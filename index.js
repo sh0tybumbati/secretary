@@ -435,41 +435,6 @@ async function notifyEscalation(customerPhone, lastMessage) {
   await sendWhatsApp(process.env.OWNER_PHONE, alert);
 }
 
-// ── Book tag processing ───────────────────────────────────────────────────────
-function extractBookData(raw) {
-  try { return JSON.parse(raw.replace(/\s+/g, " ").trim()); } catch (_) {}
-  const get = (key) => {
-    const m = new RegExp(`["']?${key}["']?\\s*:\\s*["']([^"'\\]]+)["']`, "i").exec(raw);
-    return m ? m[1].trim() : "";
-  };
-  const name = get("name") || get("fullname") || get("full_name") || get("customerName") || get("customer");
-  const service = get("service") || get("services") || get("type");
-  const date = get("date") || get("appointment_date") || get("appt_date");
-  const time = get("time") || get("appointment_time") || get("appt_time");
-  const price = get("price") || get("cost") || get("amount") || get("fee");
-  const location = get("location") || get("address") || get("place");
-  if (!name && !service) return null;
-  return { name, service, date, time, price, location };
-}
-
-function processBookTag(cleanReply, phone, bookings = null) {
-  cleanReply = cleanReply.replace(/```(?:json)?\s*([\s\S]*?)```/g, "$1");
-  return cleanReply.replace(/\[BOOK:\s*({[\s\S]*?})\]/gi, (_, json) => {
-    const b = extractBookData(json);
-    if (!b) { console.log("[BOOK] failed to parse:", json.slice(0, 200)); return ""; }
-    const appt = { id: makeId(), customerName: b.name || "Unknown", phone,
-      service: b.service || "", date: b.date || "", time: b.time || "",
-      location: b.location || "", price: b.price || "", notes: "",
-      bookedByBot: true, createdAt: new Date().toISOString() };
-    const list = loadAppointments();
-    list.push(appt);
-    saveAppointments(list);
-    if (bookings) bookings.push(appt);
-    console.log(`[BOOK] Appointment created for ${phone}: ${b.name} / ${b.service} / ${b.date} ${b.time}`);
-    return "";
-  }).trim();
-}
-
 // ── Engine setup ──────────────────────────────────────────────────────────────
 
 function getEngineConfig() {
@@ -881,26 +846,15 @@ app.post("/admin/chat", async (req, res) => {
   if (bossHistory.length > 30) bossHistory.splice(0, bossHistory.length - 30);
 
   try {
-    let reply = await callLLM(
-      [{ role: "system", content: getBossSystemPrompt() }, ...bossHistory],
-      1000
-    );
+    const result = await runConversation({
+      messages: [{ role: "system", content: getBossSystemPrompt() }, ...bossHistory],
+      channel: "owner",
+      phone: "__owner__",
+      maxTokens: 1000,
+    });
+    const reply = result.reply;
     bossHistory.push({ role: "assistant", content: reply });
-
-    // Handle [REPLACE_KB: ...] — full rewrite (used when resolving conflicts)
-    let kbAdded = false;
-    reply = reply.replace(/\[REPLACE_KB:\s*([\s\S]*?)\]/gi, (_, content) => {
-      fs.writeFileSync(KB_FILE, content.trim());
-      kbAdded = true;
-      return "";
-    }).trim();
-
-    // Handle [ADD_KB: ...] — append new content
-    reply = reply.replace(/\[ADD_KB:\s*([\s\S]*?)\]/gi, (_, entry) => {
-      fs.appendFileSync(KB_FILE, `\n\n${entry.trim()}`);
-      kbAdded = true;
-      return "";
-    }).trim();
+    const kbAdded = result.actions.some((a) => (a.name === "add_kb" || a.name === "replace_kb") && a.result.saved);
 
     // Auto-detect behavioural instructions and persist
     const isInstruction = /^(from now on|always|never|don't|do not|make sure|when a customer|if a customer|tell customers|stop|start)/i.test(message.trim());
@@ -1045,26 +999,17 @@ app.post("/webhook", async (req, res) => {
       return;
     }
 
-    const aiReply = await callLLM([
-      { role: "system", content: getCustomerSystemPrompt() },
-      ...session.history,
-    ], 300, 0.35);
-    session.history.push({ role: "assistant", content: aiReply });
-
-    console.log(`🤖 Reply to [${from}]: ${aiReply}`);
-
-    const needsEscalation = /\[ESCALATE\]/i.test(aiReply);
-    const cleanReply = processBookTag(aiReply.replace(/\[ESCALATE\]/gi, "").trim(), from);
+    const result = await runConversation({
+      messages: [{ role: "system", content: getCustomerSystemPrompt(from) }, ...session.history],
+      channel: "customer",
+      phone: from,
+    });
+    const cleanReply = result.reply;
+    session.history.push({ role: "assistant", content: cleanReply });
     appendChatLog(from, "assistant", cleanReply);
 
+    const needsEscalation = result.actions.some((a) => a.name === "escalate_to_human");
     logActivity({ type: "message", phone: from, incomingText, reply: cleanReply, escalated: needsEscalation });
-
-    if (needsEscalation) {
-      console.log(`🚨 Escalation triggered for ${from}`);
-      const pending = loadPending();
-      pending.push({ question: incomingText, phone: from, timestamp: new Date().toISOString() });
-      savePending(pending);
-    }
 
     try {
       await sendWhatsApp(from, cleanReply);
