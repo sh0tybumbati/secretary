@@ -54,4 +54,28 @@ test("dispatch rejects args missing a required field", async () => {
   assert.match(r.error, /required/i);
 });
 
+test("book_appointment (happy path) persists a booked appointment and returns it", async () => {
+  const deps = makeDeps();
+  const reg = createToolRegistry(deps);
+  const r = await reg.dispatch(
+    "book_appointment",
+    { name: "Ana Cruz", service: "Haircut", date: "2026-06-12", time: "14:00", price: "$20" },
+    { phone: "639170000001", channel: "customer" }
+  );
+  assert.equal(r.booked, true);
+  assert.equal(r.appointment.customerName, "Ana Cruz");
+  assert.equal(r.appointment.status, "booked");
+  assert.equal(deps.loadAppointments().length, 1);
+  assert.equal(deps.loadAppointments()[0].phone, "639170000001");
+});
+
+test("add_kb (happy path) appends the trimmed fact and returns saved", async () => {
+  let kb = "";
+  const deps = makeDeps({ appendKB: (t) => { kb += (kb ? "\n\n" : "") + t; } });
+  const reg = createToolRegistry(deps);
+  const r = await reg.dispatch("add_kb", { fact: "  Open on Sundays  " }, { phone: "owner", channel: "owner" });
+  assert.equal(r.saved, true);
+  assert.equal(kb, "Open on Sundays");
+});
+
 module.exports = { makeDeps };

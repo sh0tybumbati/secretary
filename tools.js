@@ -37,6 +37,7 @@ function createToolRegistry(deps) {
     try {
       return await def.handler(args || {}, ctx);
     } catch (err) {
+      console.error(`[tool:${name}] handler error:`, err);
       return { error: err.message };
     }
   }
@@ -75,9 +76,9 @@ function bookAppointmentDef(deps) {
         id: deps.makeId(),
         customerName: args.name,
         phone: ctx.phone,
-        service: args.service || "",
-        date: args.date || "",
-        time: args.time || "",
+        service: args.service,
+        date: args.date,
+        time: args.time,
         location: args.location || "",
         price: args.price || "",
         notes: "",
