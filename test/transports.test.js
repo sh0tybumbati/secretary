@@ -118,3 +118,37 @@ test("capability cache remembers a downgrade per provider+model", () => {
   assert.equal(cache.mode("openai", "gpt-x"), "json");
   assert.equal(cache.mode("openai", "other"), "native"); // scoped to model
 });
+
+const { makeComplete } = require("../llm/factory");
+
+test("factory uses native, and downgrades to json on a tools-error then retries", async () => {
+  const cache = makeCapabilityCache();
+  let nativeCalls = 0, jsonCalls = 0;
+  const nativeComplete = async () => { nativeCalls++; const e = new Error("bad"); e.response = { status: 400, data: { error: { message: "tools not supported" } } }; throw e; };
+  const jsonComplete = async () => { jsonCalls++; return { text: "ok via json", toolCalls: [] }; };
+  const complete = makeComplete({
+    provider: "openai", model: "gpt-x", cache,
+    buildNative: () => nativeComplete, buildJson: () => jsonComplete,
+  });
+  const out = await complete([{ role: "user", content: "hi" }], []);
+  assert.equal(out.text, "ok via json");
+  assert.equal(nativeCalls, 1);
+  assert.equal(jsonCalls, 1);
+  // a subsequent call goes straight to json (cached downgrade)
+  await complete([{ role: "user", content: "again" }], []);
+  assert.equal(nativeCalls, 1);
+  assert.equal(jsonCalls, 2);
+});
+
+test("factory uses json transport directly for local provider", async () => {
+  const cache = makeCapabilityCache();
+  let jsonCalls = 0;
+  const complete = makeComplete({
+    provider: "local", model: "local-model", cache,
+    buildNative: () => { throw new Error("should not build native"); },
+    buildJson: () => async () => { jsonCalls++; return { text: "local ok", toolCalls: [] }; },
+  });
+  const out = await complete([{ role: "user", content: "hi" }], []);
+  assert.equal(out.text, "local ok");
+  assert.equal(jsonCalls, 1);
+});
