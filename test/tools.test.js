@@ -89,17 +89,18 @@ test("book_appointment ignores a phone passed in args (ctx wins)", async () => {
   assert.equal(r.appointment.phone, "OWNERPHONE");
 });
 
-test("lookup_appointment returns only the caller's upcoming, non-cancelled appts", async () => {
+test("lookup_appointment returns the caller's active appts sorted by date+time", async () => {
   const deps = makeDeps();
   deps.saveAppointments([
     { id: "a", phone: "111", service: "Haircut", date: "2026-06-12", time: "10:00", status: "booked" },
     { id: "b", phone: "222", service: "Color", date: "2026-06-12", time: "11:00", status: "booked" },
     { id: "c", phone: "111", service: "Shave", date: "2026-06-13", time: "09:00", status: "cancelled" },
+    { id: "d", phone: "111", service: "Trim", date: "2026-06-11", time: "09:00", status: "booked" },
   ]);
   const reg = createToolRegistry(deps);
   const r = await reg.dispatch("lookup_appointment", {}, { phone: "111", channel: "customer" });
-  assert.equal(r.appointments.length, 1);
-  assert.equal(r.appointments[0].id, "a");
+  assert.equal(r.appointments.length, 2);          // a + d (b is other phone, c cancelled)
+  assert.deepEqual(r.appointments.map((x) => x.id), ["d", "a"]); // sorted: 06-11 before 06-12
 });
 
 test("check_availability returns open slots minus booked ones, within hours", async () => {
@@ -125,7 +126,7 @@ test("check_availability falls back to default window on unparseable hours", asy
 });
 
 test("reschedule_appointment moves the caller's appt to a new free slot", async () => {
-  const deps = makeDeps({ getConfig: () => ({ businessHours: "9AM-6PM", slotMinutes: 30, autoConfirm: true }) });
+  const deps = makeDeps();
   deps.saveAppointments([{ id: "a", phone: "111", service: "Haircut", date: "2026-06-12", time: "10:00", status: "booked" }]);
   const reg = createToolRegistry(deps);
   const r = await reg.dispatch("reschedule_appointment", { id: "a", date: "2026-06-13", time: "11:00" }, { phone: "111", channel: "customer" });

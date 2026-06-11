@@ -105,7 +105,7 @@ function bookAppointmentDef(deps) {
 function lookupAppointmentDef(deps) {
   return {
     name: "lookup_appointment",
-    description: "Find the current customer's existing upcoming appointments. Use before rescheduling or cancelling.",
+    description: "Find the current customer's existing active (non-cancelled) appointments. Use before rescheduling or cancelling.",
     channels: ["customer"],
     parameters: { type: "object", properties: {}, required: [] },
     handler: async (_args, ctx) => {
@@ -148,7 +148,6 @@ function checkAvailabilityDef(deps) {
       type: "object",
       properties: {
         date: { type: "string", description: "YYYY-MM-DD" },
-        service: { type: "string", description: "Optional service name" },
       },
       required: ["date"],
     },
