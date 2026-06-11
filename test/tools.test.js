@@ -102,4 +102,26 @@ test("lookup_appointment returns only the caller's upcoming, non-cancelled appts
   assert.equal(r.appointments[0].id, "a");
 });
 
+test("check_availability returns open slots minus booked ones, within hours", async () => {
+  const deps = makeDeps({
+    getConfig: () => ({ businessHours: "9AM-11AM", slotMinutes: 30, autoConfirm: true }),
+  });
+  deps.saveAppointments([
+    { id: "a", phone: "111", date: "2026-06-12", time: "09:30", status: "booked" },
+    { id: "b", phone: "222", date: "2026-06-12", time: "10:00", status: "cancelled" },
+  ]);
+  const reg = createToolRegistry(deps);
+  const r = await reg.dispatch("check_availability", { date: "2026-06-12" }, { phone: "111", channel: "customer" });
+  const times = r.slots.map((s) => s.time);
+  assert.deepEqual(times, ["09:00", "10:00", "10:30"]);
+});
+
+test("check_availability falls back to default window on unparseable hours", async () => {
+  const deps = makeDeps({ getConfig: () => ({ businessHours: "whenever we feel like it", slotMinutes: 60, autoConfirm: true }) });
+  const reg = createToolRegistry(deps);
+  const r = await reg.dispatch("check_availability", { date: "2026-06-12" }, { phone: "111", channel: "customer" });
+  assert.equal(r.slots[0].time, "09:00");
+  assert.equal(r.slots[r.slots.length - 1].time, "17:00");
+});
+
 module.exports = { makeDeps };

@@ -50,6 +50,7 @@ function buildToolDefs(deps) {
   return [
     bookAppointmentDef(deps),
     lookupAppointmentDef(deps),
+    checkAvailabilityDef(deps),
     addKbDef(deps),
   ];
 }
@@ -107,6 +108,60 @@ function lookupAppointmentDef(deps) {
         .filter((a) => a.phone === ctx.phone && a.status !== "cancelled")
         .sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
       return { appointments: mine };
+    },
+  };
+}
+
+// ── check_availability ────────────────────────────────────────────────────
+function parseHours(text) {
+  const re = /(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*[-–to]+\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i;
+  const m = re.exec(text || "");
+  if (!m) return null;
+  const to24 = (h, mm, ap) => {
+    h = parseInt(h, 10); mm = mm ? parseInt(mm, 10) : 0;
+    if (ap) { ap = ap.toLowerCase(); if (ap === "pm" && h !== 12) h += 12; if (ap === "am" && h === 12) h = 0; }
+    return h * 60 + mm;
+  };
+  const open = to24(m[1], m[2], m[3]);
+  const close = to24(m[4], m[5], m[6]);
+  if (close <= open) return null;
+  return [open, close];
+}
+
+function fmtMin(min) {
+  const h = String(Math.floor(min / 60)).padStart(2, "0");
+  const m = String(min % 60).padStart(2, "0");
+  return `${h}:${m}`;
+}
+
+function checkAvailabilityDef(deps) {
+  return {
+    name: "check_availability",
+    description: "List open appointment time slots for a given date. Use before offering or booking a time.",
+    channels: ["customer"],
+    parameters: {
+      type: "object",
+      properties: {
+        date: { type: "string", description: "YYYY-MM-DD" },
+        service: { type: "string", description: "Optional service name" },
+      },
+      required: ["date"],
+    },
+    handler: async (args) => {
+      const cfg = deps.getConfig();
+      const [open, close] = parseHours(cfg.businessHours) || [9 * 60, 18 * 60];
+      const step = cfg.slotMinutes || 30;
+      const taken = new Set(
+        deps.loadAppointments()
+          .filter((a) => a.date === args.date && a.status !== "cancelled")
+          .map((a) => a.time)
+      );
+      const slots = [];
+      for (let t = open; t <= close - step; t += step) {
+        const time = fmtMin(t);
+        if (!taken.has(time)) slots.push({ time, available: true });
+      }
+      return { date: args.date, slots };
     },
   };
 }
