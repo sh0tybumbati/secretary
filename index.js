@@ -4,6 +4,12 @@ const axios = require("axios");
 const fs = require("fs");
 const path = require("path");
 const { exec } = require("child_process");
+const { createToolRegistry } = require("./tools");
+const { runAgent } = require("./llm");
+const { makeComplete } = require("./llm/factory");
+const { makeCapabilityCache } = require("./llm/capability");
+const { makeJsonComplete } = require("./llm/transport-json");
+const nativeT = require("./llm/transport-native");
 
 const app = express();
 app.use(express.json());
@@ -106,6 +112,13 @@ function loadPending() {
 function savePending(items) {
   fs.writeFileSync(PENDING_KB_FILE, JSON.stringify(items, null, 2));
 }
+
+function appendKB(text) { fs.appendFileSync(KB_FILE, `${fs.existsSync(KB_FILE) ? "\n\n" : ""}${text}`); }
+function replaceKB(text) { fs.writeFileSync(KB_FILE, text); }
+
+const NOTES_FILE = path.join(process.cwd(), "customer-notes.json");
+function loadNotes() { try { return JSON.parse(fs.readFileSync(NOTES_FILE, "utf8")); } catch (_) { return {}; } }
+function saveNotes(obj) { fs.writeFileSync(NOTES_FILE, JSON.stringify(obj, null, 2)); }
 
 // ── Appointments ─────────────────────────────────────────────────────────────
 const APPOINTMENTS_FILE = path.join(process.cwd(), "appointments.json");
@@ -455,6 +468,92 @@ function processBookTag(cleanReply, phone, bookings = null) {
     console.log(`[BOOK] Appointment created for ${phone}: ${b.name} / ${b.service} / ${b.date} ${b.time}`);
     return "";
   }).trim();
+}
+
+// ── Engine setup ──────────────────────────────────────────────────────────────
+
+function getEngineConfig() {
+  return {
+    businessHours: process.env.BUSINESS_HOURS || "Monday-Saturday, 9AM-6PM",
+    slotMinutes: parseInt(process.env.SLOT_MINUTES || "30", 10),
+    autoConfirm: process.env.AUTO_CONFIRM !== "false",
+  };
+}
+
+function pushPending(item) { const p = loadPending(); p.push(item); savePending(p); }
+
+const toolRegistry = createToolRegistry({
+  loadAppointments, saveAppointments, makeId,
+  loadNotes, saveNotes,
+  appendKB, replaceKB,
+  pushPending,
+  getConfig: getEngineConfig,
+});
+
+const capabilityCache = makeCapabilityCache();
+
+// Native complete(messages, schemas) for the active provider. Throws tools-shaped
+// errors so the factory can downgrade. Reuses the same axios endpoints as call*.
+function buildNativeComplete() {
+  const provider = process.env.LLM_PROVIDER || "local";
+  const model = process.env.LM_MODEL || "local-model";
+
+  if (provider === "anthropic") {
+    return async (messages, schemas) => {
+      const { system, messages: amsgs } = nativeT.toAnthropicMessages(messages);
+      const body = { model, max_tokens: 600, system, messages: amsgs };
+      if (schemas.length) body.tools = nativeT.toAnthropicTools(schemas);
+      const { data } = await axios.post("https://api.anthropic.com/v1/messages", body, {
+        headers: { "x-api-key": process.env.LLM_API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      });
+      return nativeT.normalizeAnthropic(data);
+    };
+  }
+  if (provider === "gemini") {
+    return async (messages, schemas) => {
+      const { system, contents } = nativeT.toGeminiContents(messages);
+      const body = { contents };
+      if (system) body.systemInstruction = { parts: [{ text: system }] };
+      if (schemas.length) body.tools = nativeT.toGeminiTools(schemas);
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${process.env.LLM_API_KEY}`;
+      const { data } = await axios.post(url, body, { headers: { "content-type": "application/json" } });
+      return nativeT.normalizeGemini(data);
+    };
+  }
+  // OpenAI-compatible (openai / nvidia / groq / local)
+  return async (messages, schemas) => {
+    let baseUrl, headers = { "content-type": "application/json" };
+    if (provider === "openai") { baseUrl = "https://api.openai.com"; headers.Authorization = `Bearer ${process.env.LLM_API_KEY}`; }
+    else if (provider === "groq") { baseUrl = "https://api.groq.com/openai"; headers.Authorization = `Bearer ${process.env.LLM_API_KEY}`; }
+    else if (provider === "nvidia") { baseUrl = "https://integrate.api.nvidia.com"; headers.Authorization = `Bearer ${process.env.LLM_API_KEY}`; }
+    else { baseUrl = process.env.LM_STUDIO_URL || "http://localhost:1234"; }
+    const body = { model, messages: nativeT.toOpenAIMessages(messages), temperature: 0.4, max_tokens: 600 };
+    if (schemas.length) { body.tools = nativeT.toOpenAITools(schemas); body.tool_choice = "auto"; }
+    const { data } = await axios.post(`${baseUrl}/v1/chat/completions`, body, { headers });
+    return nativeT.normalizeOpenAI(data);
+  };
+}
+
+// JSON fallback raw caller: a plain chat completion returning the assistant string.
+function buildJsonComplete() {
+  return makeJsonComplete(async (flatMessages) => {
+    // Reuse the existing single-shot path (handles every provider's plain chat).
+    return await callLLM(flatMessages, 600, 0.4);
+  });
+}
+
+// One entry point the routes call.
+async function runConversation({ messages, channel, phone, maxTokens }) {
+  const provider = process.env.LLM_PROVIDER || "local";
+  const model = process.env.LM_MODEL || "local-model";
+  const complete = makeComplete({
+    provider, model, cache: capabilityCache,
+    buildNative: buildNativeComplete, buildJson: buildJsonComplete,
+  });
+  const schemas = toolRegistry.schemasForChannel(channel);
+  const dispatch = (name, args) => toolRegistry.dispatch(name, args, { phone, channel });
+  const maxIterations = parseInt(process.env.MAX_TOOL_ITERATIONS || "4", 10);
+  return runAgent({ messages, complete, dispatch, schemas, maxIterations });
 }
 
 // ── Admin routes ──────────────────────────────────────────────────────────────
