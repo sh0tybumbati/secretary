@@ -124,4 +124,33 @@ test("check_availability falls back to default window on unparseable hours", asy
   assert.equal(r.slots[r.slots.length - 1].time, "17:00");
 });
 
+test("reschedule_appointment moves the caller's appt to a new free slot", async () => {
+  const deps = makeDeps({ getConfig: () => ({ businessHours: "9AM-6PM", slotMinutes: 30, autoConfirm: true }) });
+  deps.saveAppointments([{ id: "a", phone: "111", service: "Haircut", date: "2026-06-12", time: "10:00", status: "booked" }]);
+  const reg = createToolRegistry(deps);
+  const r = await reg.dispatch("reschedule_appointment", { id: "a", date: "2026-06-13", time: "11:00" }, { phone: "111", channel: "customer" });
+  assert.equal(r.rescheduled, true);
+  assert.equal(deps.loadAppointments()[0].date, "2026-06-13");
+  assert.equal(deps.loadAppointments()[0].time, "11:00");
+});
+
+test("reschedule_appointment refuses another customer's appt", async () => {
+  const deps = makeDeps();
+  deps.saveAppointments([{ id: "a", phone: "999", date: "2026-06-12", time: "10:00", status: "booked" }]);
+  const reg = createToolRegistry(deps);
+  const r = await reg.dispatch("reschedule_appointment", { id: "a", date: "2026-06-13", time: "11:00" }, { phone: "111", channel: "customer" });
+  assert.match(r.error, /not found/i);
+});
+
+test("reschedule_appointment refuses an already-taken slot", async () => {
+  const deps = makeDeps({ getConfig: () => ({ businessHours: "9AM-6PM", slotMinutes: 30, autoConfirm: true }) });
+  deps.saveAppointments([
+    { id: "a", phone: "111", date: "2026-06-12", time: "10:00", status: "booked" },
+    { id: "b", phone: "222", date: "2026-06-13", time: "11:00", status: "booked" },
+  ]);
+  const reg = createToolRegistry(deps);
+  const r = await reg.dispatch("reschedule_appointment", { id: "a", date: "2026-06-13", time: "11:00" }, { phone: "111", channel: "customer" });
+  assert.match(r.error, /not available|taken/i);
+});
+
 module.exports = { makeDeps };

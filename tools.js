@@ -51,6 +51,7 @@ function buildToolDefs(deps) {
     bookAppointmentDef(deps),
     lookupAppointmentDef(deps),
     checkAvailabilityDef(deps),
+    rescheduleAppointmentDef(deps),
     addKbDef(deps),
   ];
 }
@@ -162,6 +163,34 @@ function checkAvailabilityDef(deps) {
         if (!taken.has(time)) slots.push({ time, available: true });
       }
       return { date: args.date, slots };
+    },
+  };
+}
+
+// ── reschedule_appointment ─────────────────────────────────────────────────
+function rescheduleAppointmentDef(deps) {
+  return {
+    name: "reschedule_appointment",
+    description: "Move the customer's existing appointment to a new date/time. Check availability first.",
+    channels: ["customer"],
+    parameters: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Appointment id from lookup_appointment" },
+        date: { type: "string", description: "New date YYYY-MM-DD" },
+        time: { type: "string", description: "New time HH:MM 24h" },
+      },
+      required: ["id", "date", "time"],
+    },
+    handler: async (args, ctx) => {
+      const list = deps.loadAppointments();
+      const idx = list.findIndex((a) => a.id === args.id && a.phone === ctx.phone && a.status !== "cancelled");
+      if (idx === -1) return { error: "Appointment not found for this customer" };
+      const clash = list.some((a) => a.id !== args.id && a.status !== "cancelled" && a.date === args.date && a.time === args.time);
+      if (clash) return { error: "That slot is not available" };
+      list[idx] = { ...list[idx], date: args.date, time: args.time };
+      deps.saveAppointments(list);
+      return { rescheduled: true, appointment: list[idx] };
     },
   };
 }
