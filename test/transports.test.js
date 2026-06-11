@@ -93,3 +93,28 @@ test("tool schema converters produce each provider's wire shape", () => {
   assert.ok(toAnthropicTools(schemas)[0].input_schema);
   assert.equal(toGeminiTools(schemas)[0].functionDeclarations[0].name, "x");
 });
+
+const { defaultMode, isToolsError, makeCapabilityCache } = require("../llm/capability");
+
+test("defaultMode: cloud providers native, local json", () => {
+  assert.equal(defaultMode("openai"), "native");
+  assert.equal(defaultMode("nvidia"), "native");
+  assert.equal(defaultMode("anthropic"), "native");
+  assert.equal(defaultMode("gemini"), "native");
+  assert.equal(defaultMode("local"), "json");
+});
+
+test("isToolsError detects tools-shaped failures", () => {
+  assert.equal(isToolsError({ response: { status: 400, data: { error: { message: "tools not supported" } } } }), true);
+  assert.equal(isToolsError({ response: { status: 422, data: "function calling unavailable" } }), true);
+  assert.equal(isToolsError({ response: { status: 500, data: "server boom" } }), false);
+  assert.equal(isToolsError({ message: "network down" }), false);
+});
+
+test("capability cache remembers a downgrade per provider+model", () => {
+  const cache = makeCapabilityCache();
+  assert.equal(cache.mode("openai", "gpt-x"), "native");
+  cache.downgrade("openai", "gpt-x");
+  assert.equal(cache.mode("openai", "gpt-x"), "json");
+  assert.equal(cache.mode("openai", "other"), "native"); // scoped to model
+});
