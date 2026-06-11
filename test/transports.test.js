@@ -47,3 +47,49 @@ test("makeJsonComplete renders tool results back as readable text", async () => 
   const joined = seen.messages.map((m) => m.content).join("\n");
   assert.match(joined, /TOOL RESULT \(book_appointment\)/);
 });
+
+const { normalizeOpenAI, normalizeAnthropic, normalizeGemini,
+        toOpenAITools, toAnthropicTools, toGeminiTools } = require("../llm/transport-native");
+
+test("normalizeOpenAI maps tool_calls to the internal shape", () => {
+  const resp = { choices: [{ message: { content: null, tool_calls: [
+    { id: "c1", function: { name: "check_availability", arguments: '{"date":"2026-06-12"}' } },
+  ] } }] };
+  const out = normalizeOpenAI(resp);
+  assert.equal(out.toolCalls[0].name, "check_availability");
+  assert.deepEqual(out.toolCalls[0].args, { date: "2026-06-12" });
+});
+
+test("normalizeOpenAI returns plain text when no tool_calls", () => {
+  const out = normalizeOpenAI({ choices: [{ message: { content: "hi there" } }] });
+  assert.equal(out.text, "hi there");
+  assert.equal(out.toolCalls.length, 0);
+});
+
+test("normalizeAnthropic maps tool_use blocks", () => {
+  const resp = { content: [
+    { type: "text", text: "let me check" },
+    { type: "tool_use", id: "tu1", name: "book_appointment", input: { name: "A" } },
+  ] };
+  const out = normalizeAnthropic(resp);
+  assert.equal(out.toolCalls[0].name, "book_appointment");
+  assert.deepEqual(out.toolCalls[0].args, { name: "A" });
+});
+
+test("normalizeGemini maps functionCall parts", () => {
+  const resp = { candidates: [{ content: { parts: [
+    { functionCall: { name: "cancel_appointment", args: { id: "a" } } },
+  ] } }] };
+  const out = normalizeGemini(resp);
+  assert.equal(out.toolCalls[0].name, "cancel_appointment");
+  assert.deepEqual(out.toolCalls[0].args, { id: "a" });
+});
+
+test("tool schema converters produce each provider's wire shape", () => {
+  const schemas = [{ name: "x", description: "do x", parameters: { type: "object", properties: { a: { type: "string" } }, required: ["a"] } }];
+  assert.equal(toOpenAITools(schemas)[0].type, "function");
+  assert.equal(toOpenAITools(schemas)[0].function.name, "x");
+  assert.equal(toAnthropicTools(schemas)[0].name, "x");
+  assert.ok(toAnthropicTools(schemas)[0].input_schema);
+  assert.equal(toGeminiTools(schemas)[0].functionDeclarations[0].name, "x");
+});
