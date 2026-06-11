@@ -1791,7 +1791,7 @@ function switchView(name, btn) {
   document.getElementById('view-' + name).classList.add('active');
   if (btn) btn.classList.add('active');
   if (name === 'chat') loadInstructions();
-  if (name === 'settings') loadModels();
+  if (name === 'settings') loadModels(true);
   if (name === 'kb') loadKBView();
   if (name === 'accounts') loadAccountsView();
   if (name === 'calendar') loadCalendarAppointments();
@@ -2091,7 +2091,7 @@ function onProviderChange() {
   const txt = document.getElementById('s-LM_MODEL-text');
   document.getElementById('llm-url-field').style.display = isLocal ? '' : 'none';
   document.getElementById('llm-key-field').style.display = isLocal ? 'none' : '';
-  document.getElementById('refresh-models-btn').style.display = isLocal ? '' : 'none';
+  document.getElementById('refresh-models-btn').style.display = (isLocal || p === 'nvidia') ? '' : 'none';
 
   if (p === 'nvidia') {
     const cur = txt.value || currentModel || '';
@@ -2119,7 +2119,14 @@ function onModelSelectChange() {
   }
 }
 
-async function loadModels() {
+async function loadModels(auto) {
+  const provider = document.getElementById('s-LLM_PROVIDER').value;
+  // Only local + nvidia have a fetchable catalog; other providers use free text.
+  if (provider !== 'local' && provider !== 'nvidia') return;
+  // On auto (tab open) for nvidia, skip the network call if no key is set —
+  // the curated list from onProviderChange() is already shown.
+  if (auto && provider === 'nvidia' && !document.getElementById('s-LLM_API_KEY').value) return;
+
   const btn = document.getElementById('refresh-models-btn');
   const sel = document.getElementById('s-LM_MODEL-select');
   const txt = document.getElementById('s-LM_MODEL-text');
@@ -2132,19 +2139,31 @@ async function loadModels() {
 
     if (!models.length) throw new Error(error || 'No models found');
 
-    sel.innerHTML = models.map(m =>
-      `<option value="${escAttr(m)}" ${m === currentModel || m === txt.value ? 'selected' : ''}>${escHtml(m)}</option>`
+    const cur = currentModel || txt.value;
+    const inList = models.includes(cur);
+    let opts = models.map(m =>
+      `<option value="${escAttr(m)}" ${m === cur ? 'selected' : ''}>${escHtml(m)}</option>`
     ).join('');
+    // For cloud catalogs, keep a Custom… escape hatch for slugs not yet listed.
+    if (source === 'nvidia') {
+      opts += `<option value="__custom__" ${!inList ? 'selected' : ''}>✏️ Custom…</option>`;
+    }
+    sel.innerHTML = opts;
 
     sel.style.display = 'block';
-    txt.style.display = 'none';
+    txt.style.display = (source === 'nvidia' && !inList) ? '' : 'none';
     btn.textContent = '↻ Refresh';
-    btn.title = source === 'running' ? 'Showing currently loaded models' : 'Showing all installed models (none running)';
+    btn.title = source === 'nvidia' ? `Live NVIDIA catalog (${models.length} models)`
+      : source === 'running' ? 'Showing currently loaded models'
+      : 'Showing all installed models (none running)';
   } catch(e) {
-    sel.style.display = 'none';
-    txt.style.display = 'block';
+    // For nvidia, keep the curated dropdown visible rather than blanking it.
+    if (provider !== 'nvidia') {
+      sel.style.display = 'none';
+      txt.style.display = 'block';
+    }
     btn.textContent = '↻ Retry';
-    toast('Could not load models: ' + e.message, true);
+    if (!auto) toast('Could not load models: ' + e.message, true);
   }
   btn.disabled = false;
 }

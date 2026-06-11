@@ -819,6 +819,28 @@ app.post("/admin/chat", async (req, res) => {
 
 app.get("/admin/models", async (req, res) => {
   const provider = process.env.LLM_PROVIDER || "local";
+
+  // NVIDIA NIM — fetch the live catalog so the dropdown never goes stale.
+  if (provider === "nvidia") {
+    if (!process.env.LLM_API_KEY) {
+      return res.json({ models: [], error: "Set your NVIDIA API key first" });
+    }
+    try {
+      const all = await axios.get("https://integrate.api.nvidia.com/v1/models", {
+        headers: { Authorization: `Bearer ${process.env.LLM_API_KEY}` },
+        timeout: 8000,
+      });
+      const models = (all.data.data || [])
+        .map((m) => m.id)
+        .filter(Boolean)
+        .sort();
+      return res.json({ models, source: "nvidia" });
+    } catch (err) {
+      const detail = err.response?.status === 401 ? "Invalid API key" : err.message;
+      return res.json({ models: [], error: detail });
+    }
+  }
+
   if (provider !== "local") return res.json({ models: [], source: "remote" });
   const baseUrl = process.env.LM_STUDIO_URL || "http://localhost:1234";
   try {
