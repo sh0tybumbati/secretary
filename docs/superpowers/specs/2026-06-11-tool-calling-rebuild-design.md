@@ -1,7 +1,7 @@
 # Tool-Calling Rebuild — Design
 
 **Date:** 2026-06-11
-**Status:** Approved (design phase)
+**Status:** Implemented (2026-06-12)
 **Author:** Secretary maintainers + Claude
 
 ## 1. Problem

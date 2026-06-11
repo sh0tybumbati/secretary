@@ -1,5 +1,11 @@
 # WhatsApp Secretary Bot — Setup Guide
 
+An AI secretary for WhatsApp. The bot answers customers, checks real availability,
+and **books, reschedules, and cancels appointments via LLM tool-calling** —
+working across local (LM Studio) and cloud providers (OpenAI, Anthropic, Gemini,
+NVIDIA), with a prompted JSON-action fallback for models without native tools.
+Owners manage the knowledge base and instructions through a separate chat channel.
+
 ## Prerequisites
 - Node.js 18+
 - LM Studio installed and running
