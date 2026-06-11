@@ -753,25 +753,21 @@ app.post("/admin/simulate", async (req, res) => {
   if (session.history.length > 20) session.history = session.history.slice(-20);
 
   try {
-    const aiReply = await callLLM([
-      { role: "system", content: getCustomerSystemPrompt() },
-      ...session.history,
-    ]);
-    session.history.push({ role: "assistant", content: aiReply });
+    const result = await runConversation({
+      messages: [{ role: "system", content: getCustomerSystemPrompt(PREVIEW_PHONE) }, ...session.history],
+      channel: "customer",
+      phone: PREVIEW_PHONE,
+    });
+    const cleanReply = result.reply;
+    session.history.push({ role: "assistant", content: cleanReply });
 
-    const needsEscalation = /\[ESCALATE\]/i.test(aiReply);
-    const bookings = [];
-    let cleanReply = processBookTag(aiReply.replace(/\[ESCALATE\]/gi, "").trim(), PREVIEW_PHONE, bookings);
+    const bookings = result.actions
+      .filter((a) => a.name === "book_appointment" && a.result.booked)
+      .map((a) => a.result.appointment);
+    const escalated = result.actions.some((a) => a.name === "escalate_to_human");
 
-    logActivity({ type: "message", phone: "preview", incomingText: message, reply: cleanReply, escalated: needsEscalation });
-
-    if (needsEscalation) {
-      const pending = loadPending();
-      pending.push({ question: message, phone: "preview", timestamp: new Date().toISOString() });
-      savePending(pending);
-    }
-
-    res.json({ reply: cleanReply, escalated: needsEscalation, bookings });
+    logActivity({ type: "message", phone: "preview", incomingText: message, reply: cleanReply, escalated });
+    res.json({ reply: cleanReply, escalated, bookings });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
