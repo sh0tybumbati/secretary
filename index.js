@@ -917,6 +917,9 @@ app.get("/admin/settings", (req, res) => {
     FOLLOWUP_MESSAGES: process.env.FOLLOWUP_MESSAGES ?? "true",
     PREFERRED_LANGUAGE: process.env.PREFERRED_LANGUAGE || "English",
     AUTO_DETECT_LANGUAGE: process.env.AUTO_DETECT_LANGUAGE ?? "true",
+    AUTO_CONFIRM: process.env.AUTO_CONFIRM ?? "true",
+    SLOT_MINUTES: process.env.SLOT_MINUTES || "30",
+    MAX_TOOL_ITERATIONS: process.env.MAX_TOOL_ITERATIONS || "4",
   });
 });
 
@@ -924,7 +927,13 @@ app.post("/admin/settings", (req, res) => {
   const settings = req.body;
   const envPath = path.join(process.cwd(), ".env");
 
-  const lines = Object.entries(settings).map(([k, v]) => {
+  // Merge over existing .env so keys absent from the form (e.g. MAX_TOOL_ITERATIONS)
+  // are preserved rather than wiped.
+  let existing = {};
+  try { existing = require("dotenv").parse(fs.readFileSync(envPath, "utf8")); } catch (_) {}
+  const merged = { ...existing, ...settings };
+
+  const lines = Object.entries(merged).map(([k, v]) => {
     if (String(v).includes("\n")) {
       return `${k}="${String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n")}"`;
     }
