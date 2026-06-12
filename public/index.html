@@ -1141,6 +1141,85 @@
   /* ── CSV export button ───────────────────────────────────────────────────── */
   .btn-csv { background:none; border:1px solid var(--border); color:var(--text-muted); padding:5px 14px; border-radius:7px; cursor:pointer; font-size:12px; font-family:var(--sans); font-weight:600; transition:all 0.15s; }
   .btn-csv:hover { border-color:var(--green); color:var(--green); }
+
+  /* ── Help system ─────────────────────────────────────────────────────────── */
+  /* Floating three-way switch (Tooltips / Off / Tutorial), bottom-right */
+  #help-switch {
+    position: fixed; right: 20px; bottom: 20px; z-index: 9000;
+    display: flex; flex-direction: column; align-items: center; gap: 8px;
+    user-select: none;
+  }
+  #help-track {
+    position: relative; width: 46px; height: 132px; border-radius: 24px;
+    background: var(--deep); border: 1px solid var(--border-bright);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+    display: flex; flex-direction: column;
+  }
+  .help-stop {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    font-size: 15px; color: var(--text-muted); cursor: pointer; z-index: 2;
+    transition: color 0.15s; background: none; border: none; font-family: var(--sans);
+  }
+  .help-stop:hover { color: var(--text-dim); }
+  #help-knob {
+    position: absolute; left: 4px; width: 38px; height: 38px; border-radius: 50%;
+    top: 3px; background: var(--raised); border: 1px solid var(--border-bright);
+    box-shadow: 0 2px 8px rgba(0,0,0,0.5);
+    transition: transform 0.22s cubic-bezier(.4,1.3,.5,1), background 0.2s, border-color 0.2s;
+    z-index: 1; pointer-events: none;
+  }
+  #help-track[data-mode="tooltips"] #help-knob { transform: translateY(0); background: var(--accent-glow); border-color: var(--accent); }
+  #help-track[data-mode="off"]      #help-knob { transform: translateY(46px); }
+  #help-track[data-mode="tutorial"] #help-knob { transform: translateY(89px); background: var(--green-glow); border-color: var(--green); }
+  #help-track[data-mode="tooltips"] .help-stop[data-mode="tooltips"] { color: var(--accent); }
+  #help-track[data-mode="tutorial"] .help-stop[data-mode="tutorial"] { color: var(--green); }
+  #help-caption {
+    font-size: 10px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase;
+    color: var(--text-muted); font-family: var(--mono); text-align: center; width: 72px;
+  }
+
+  /* Hover tooltip bubble */
+  #help-tip {
+    position: fixed; z-index: 9500; max-width: 260px; padding: 9px 12px;
+    background: var(--raised); border: 1px solid var(--border-bright); border-radius: 9px;
+    color: var(--text); font-size: 12.5px; line-height: 1.45; font-family: var(--sans);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.55); pointer-events: none;
+    opacity: 0; transform: translateY(3px); transition: opacity 0.12s, transform 0.12s;
+  }
+  #help-tip.show { opacity: 1; transform: translateY(0); }
+  #help-tip::before { content: "💡"; margin-right: 6px; }
+
+  /* Tutorial spotlight + callout */
+  #tutorial-spot {
+    position: fixed; z-index: 9600; border-radius: 10px; pointer-events: none;
+    box-shadow: 0 0 0 9999px rgba(8,10,15,0.80), 0 0 0 2px var(--accent), 0 0 24px var(--accent-glow);
+    transition: all 0.28s cubic-bezier(.4,0,.2,1); opacity: 0;
+  }
+  #tutorial-spot.show { opacity: 1; }
+  #tutorial-callout {
+    position: fixed; z-index: 9700; width: 320px; max-width: calc(100vw - 32px);
+    background: var(--surface); border: 1px solid var(--border-bright); border-radius: 14px;
+    padding: 18px 20px 16px; box-shadow: 0 18px 50px rgba(0,0,0,0.6);
+    font-family: var(--sans); opacity: 0; transform: translateY(6px);
+    transition: opacity 0.2s, transform 0.2s;
+  }
+  #tutorial-callout.show { opacity: 1; transform: translateY(0); }
+  #tutorial-callout .tut-title { font-size: 16px; font-weight: 700; color: var(--text); margin-bottom: 7px; }
+  #tutorial-callout .tut-body { font-size: 13.5px; line-height: 1.55; color: var(--text-dim); margin-bottom: 16px; }
+  #tutorial-callout .tut-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  #tutorial-callout .tut-count { font-size: 11px; font-family: var(--mono); color: var(--text-muted); }
+  #tutorial-callout .tut-btns { display: flex; gap: 8px; }
+  .tut-btn {
+    padding: 7px 15px; border-radius: 8px; font-size: 12.5px; font-weight: 600;
+    font-family: var(--sans); cursor: pointer; border: 1px solid var(--border-bright);
+    background: var(--raised); color: var(--text-dim); transition: all 0.15s;
+  }
+  .tut-btn:hover { color: var(--text); border-color: var(--text-muted); }
+  .tut-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .tut-btn.primary:hover { filter: brightness(1.1); }
+  .tut-btn:disabled { opacity: 0.4; cursor: default; }
+  .tut-btn.ghost { background: none; border-color: transparent; color: var(--text-muted); }
+  .tut-btn.ghost:hover { color: var(--red); }
 </style>
 </head>
 <body>
@@ -1159,7 +1238,7 @@
     </div>
   </div>
   <div class="sidebar-nav">
-    <button class="nav-btn active" data-view="activity" onclick="switchView('activity', this)">
+    <button class="nav-btn active" data-view="activity" onclick="switchView('activity', this)" data-help="Live Activity — a real-time feed of every customer message and the bot's reply. Red badge = a conversation was escalated to you.">
       <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
         <rect x="1" y="1" width="14" height="14" rx="2"/>
         <path d="M4 8h2M4 11h6M4 5h8" stroke-linecap="round"/>
@@ -1167,13 +1246,13 @@
       Activity
       <span class="nav-badge" id="escalation-badge">!</span>
     </button>
-    <button class="nav-btn" data-view="chat" onclick="switchView('chat', this)">
+    <button class="nav-btn" data-view="chat" onclick="switchView('chat', this)" data-help="Boss Chat — talk privately to your AI assistant. Give it standing instructions (e.g. 'always ask for email') and it remembers them for all customers.">
       <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
         <path d="M2 3a1 1 0 011-1h10a1 1 0 011 1v7a1 1 0 01-1 1H9l-3 2v-2H3a1 1 0 01-1-1V3z"/>
       </svg>
       Boss Chat
     </button>
-    <button class="nav-btn" data-view="preview" onclick="switchView('preview', this)">
+    <button class="nav-btn" data-view="preview" onclick="switchView('preview', this)" data-help="Test Customer — chat with your bot exactly as a customer would, to preview how it answers and books, without using WhatsApp.">
       <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
         <circle cx="5" cy="8" r="3"/>
         <circle cx="11" cy="8" r="3"/>
@@ -1181,7 +1260,7 @@
       </svg>
       Test Customer
     </button>
-    <button class="nav-btn" data-view="calendar" onclick="switchView('calendar', this)">
+    <button class="nav-btn" data-view="calendar" onclick="switchView('calendar', this)" data-help="Calendar — every appointment the bot has booked. The badge shows how many are coming up.">
       <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
         <rect x="1" y="3" width="14" height="12" rx="1.5"/>
         <path d="M1 7h14M5 1v4M11 1v4" stroke-linecap="round"/>
@@ -1189,7 +1268,7 @@
       Calendar
       <span class="nav-badge" id="cal-badge"></span>
     </button>
-    <button class="nav-btn" data-view="accounts" onclick="switchView('accounts', this)">
+    <button class="nav-btn" data-view="accounts" onclick="switchView('accounts', this)" data-help="Accounts — every customer who has messaged you, with their history, appointments, and money owed/paid.">
       <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
         <circle cx="6" cy="5" r="2.5"/>
         <path d="M1 13c0-2.761 2.239-4 5-4" stroke-linecap="round"/>
@@ -1197,13 +1276,13 @@
       </svg>
       Accounts
     </button>
-    <button class="nav-btn" data-view="analytics" onclick="switchView('analytics', this)">
+    <button class="nav-btn" data-view="analytics" onclick="switchView('analytics', this)" data-help="Analytics — charts of message volume, bookings, and revenue over time so you can see how the business is doing.">
       <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
         <path d="M2 13V9M6 13V6M10 13V4M14 13V2" stroke-linecap="round"/>
       </svg>
       Analytics
     </button>
-    <button class="nav-btn" data-view="kb" onclick="switchView('kb', this)">
+    <button class="nav-btn" data-view="kb" onclick="switchView('kb', this)" data-help="Knowledge Base — the facts your bot uses to answer questions (prices, policies, FAQs). The badge shows questions it couldn't answer, waiting for your input.">
       <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
         <path d="M2 2h8l3 3v9H2V2z" stroke-linejoin="round"/>
         <path d="M10 2v3h3M5 7h6M5 10h4" stroke-linecap="round"/>
@@ -1211,7 +1290,7 @@
       Knowledge Base
       <span class="nav-badge" id="pending-badge">0</span>
     </button>
-    <button class="nav-btn" data-view="broadcast" onclick="switchView('broadcast', this)">
+    <button class="nav-btn" data-view="broadcast" onclick="switchView('broadcast', this)" data-help="Broadcast — send one message to many customers at once (promos, announcements, closures).">
       <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
         <path d="M2 6h2v4H2z" stroke-linejoin="round"/>
         <path d="M4 7l7-4v10L4 9" stroke-linejoin="round"/>
@@ -1219,7 +1298,7 @@
       </svg>
       Broadcast
     </button>
-    <button class="nav-btn" data-view="settings" onclick="switchView('settings', this)">
+    <button class="nav-btn" data-view="settings" onclick="switchView('settings', this)" data-help="Settings — set up your business details, WhatsApp connection, AI provider, and booking rules. Start here.">
       <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
         <circle cx="8" cy="8" r="2.5"/>
         <path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3.05 3.05l1.06 1.06M11.89 11.89l1.06 1.06M3.05 12.95l1.06-1.06M11.89 4.11l1.06-1.06" stroke-linecap="round"/>
@@ -1235,7 +1314,7 @@
   <!-- Activity -->
   <div class="view active" id="view-activity">
     <div class="view-header">
-      <div class="view-title">Live Activity</div>
+      <div class="view-title" data-help="A live feed of customer conversations. Each entry shows the incoming message and the bot's reply; escalated chats are flagged.">Live Activity</div>
       <div class="view-subtitle" id="activity-subtitle">polling every 2s</div>
     </div>
     <div class="view-body" id="log-feed">
@@ -1249,7 +1328,7 @@
   <!-- Boss Chat -->
   <div class="view" id="view-chat">
     <div class="view-header">
-      <div class="view-title">Boss Chat</div>
+      <div class="view-title" data-help="Your private line to the AI. Use it to set policies and ask questions — customers never see this.">Boss Chat</div>
       <div class="view-subtitle">The bot knows you're the boss — not a customer</div>
     </div>
     <div class="chat-instructions-area">
@@ -1269,7 +1348,7 @@
     </div>
     <div class="chat-footer">
       <div class="chat-input-wrap">
-        <textarea id="chat-input" class="chat-textarea" rows="1" placeholder="Give an instruction or ask something…" onkeydown="handleChatKey(event)"></textarea>
+        <textarea id="chat-input" class="chat-textarea" rows="1" placeholder="Give an instruction or ask something…" onkeydown="handleChatKey(event)" data-help="Type instructions for your bot here (e.g. 'always greet customers by name') or ask it questions about your setup. Press Enter to send."></textarea>
         <button id="send-btn" onclick="sendMessage()">Send</button>
       </div>
     </div>
@@ -1278,7 +1357,7 @@
   <!-- Settings -->
   <div class="view" id="view-settings">
     <div class="view-header">
-      <div class="view-title">Settings</div>
+      <div class="view-title" data-help="Configure your business, WhatsApp connection, AI provider, and booking rules here.">Settings</div>
       <div class="view-subtitle">Saved immediately to .env — bot reloads config on next message</div>
     </div>
     <div class="view-body">
@@ -1288,15 +1367,15 @@
           <div class="section-label">Business Info</div>
           <div class="field">
             <label>Business Name</label>
-            <input type="text" id="s-BUSINESS_NAME" placeholder="Your Business Name">
+            <input type="text" id="s-BUSINESS_NAME" placeholder="Your Business Name" data-help="Your business name. The bot uses this when greeting customers and signing off.">
           </div>
           <div class="field">
             <label>Business Hours</label>
-            <input type="text" id="s-BUSINESS_HOURS" placeholder="Mon–Sat, 9AM–6PM">
+            <input type="text" id="s-BUSINESS_HOURS" placeholder="Mon–Sat, 9AM–6PM" data-help="Your opening hours. The bot reads these to offer real time slots and won't book outside them (e.g. '9AM-6PM').">
           </div>
           <div class="field">
             <label>Services</label>
-            <textarea id="s-SERVICES" placeholder="- Haircut ($20)&#10;- Beard Trim ($15)"></textarea>
+            <textarea id="s-SERVICES" placeholder="- Haircut ($20)&#10;- Beard Trim ($15)" data-help="The services you offer and their prices, one per line. The bot quotes these and uses them when booking."></textarea>
           </div>
         </div>
 
@@ -1304,7 +1383,7 @@
           <div class="section-label">WhatsApp / Meta</div>
           <div class="field">
             <label>Access Token</label>
-            <input type="password" id="s-WHATSAPP_TOKEN" placeholder="EAAxxxxx...">
+            <input type="password" id="s-WHATSAPP_TOKEN" placeholder="EAAxxxxx..." data-help="The access token from your Meta WhatsApp Business account. This lets the bot send and receive WhatsApp messages.">
           </div>
           <div class="field">
             <label>Phone Number ID</label>
@@ -1360,13 +1439,13 @@
                 <div style="font-family:var(--mono);font-size:10px;color:var(--text-muted)">Bot confirms verified slot</div>
               </div>
               <label class="toggle-wrap">
-                <input type="checkbox" id="s-AUTO_CONFIRM">
+                <input type="checkbox" id="s-AUTO_CONFIRM" data-help="When ON, the bot confirms a booking immediately once it finds a free slot. When OFF, it tells the customer your team will confirm shortly (the booking is saved as pending).">
                 <span class="toggle-track"><span class="toggle-thumb"></span></span>
               </label>
             </div>
             <div class="field">
               <label>Slot length (minutes)</label>
-              <input type="number" id="s-SLOT_MINUTES" min="5" step="5" placeholder="30">
+              <input type="number" id="s-SLOT_MINUTES" min="5" step="5" placeholder="30" data-help="How long each appointment slot is, in minutes. The bot offers open times on this spacing (e.g. 30 = 9:00, 9:30, 10:00…).">
               <div class="field-hint">Availability slot length</div>
             </div>
           </div>
@@ -1398,7 +1477,7 @@
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:16px;align-items:start">
             <div class="field">
               <label>AI Provider</label>
-              <select id="s-LLM_PROVIDER" onchange="onProviderChange()">
+              <select id="s-LLM_PROVIDER" onchange="onProviderChange()" data-help="Which AI service powers the bot — a local model on your computer (LM Studio) or a cloud provider like NVIDIA, OpenAI, Anthropic, or Gemini.">
                 <option value="local">Local (LM Studio / Ollama)</option>
                 <option value="openai">OpenAI</option>
                 <option value="anthropic">Anthropic</option>
@@ -1413,7 +1492,7 @@
             </div>
             <div class="field" id="llm-key-field" style="display:none">
               <label>API Key</label>
-              <input type="password" id="s-LLM_API_KEY" placeholder="Paste your API key">
+              <input type="password" id="s-LLM_API_KEY" placeholder="Paste your API key" data-help="Your secret key for the chosen cloud AI provider. Not needed for a local model. Kept private and never shared.">
             </div>
             <div>
               <label style="display:block;font-size:12px;font-weight:600;color:var(--text-dim);margin-bottom:6px;letter-spacing:0.2px">Model</label>
@@ -1422,7 +1501,7 @@
                   <select id="s-LM_MODEL-select" style="display:none" onchange="onModelSelectChange()"></select>
                   <input type="text" id="s-LM_MODEL-text" placeholder="model-name">
                 </div>
-                <button id="refresh-models-btn" onclick="loadModels()" title="Refresh models">↻ Refresh</button>
+                <button id="refresh-models-btn" onclick="loadModels()" title="Refresh models" data-help="Fetch the list of available AI models for the selected provider, so you can pick one from the dropdown.">↻ Refresh</button>
               </div>
             </div>
             <div class="field">
@@ -1435,7 +1514,7 @@
 
       </div>
       <div class="settings-footer">
-        <button id="save-btn" onclick="saveSettings()">Save Settings</button>
+        <button id="save-btn" onclick="saveSettings()" data-help="Save all settings on this page. Some changes (like the port) need a restart to take effect.">Save Settings</button>
       </div>
     </div>
   </div>
@@ -1445,7 +1524,7 @@
   <div class="view" id="view-preview">
     <div class="view-header" style="display:flex;align-items:center;justify-content:space-between">
       <div>
-        <div class="view-title">Test Customer</div>
+        <div class="view-title" data-help="A sandbox chat to preview your bot's behaviour as if you were a customer.">Test Customer</div>
         <div class="view-subtitle">Type as a customer — uses your real KB, instructions, and settings</div>
       </div>
       <button onclick="resetPreview()" style="background:none;border:1px solid var(--border);color:var(--text-muted);padding:6px 14px;border-radius:7px;cursor:pointer;font-size:12px;font-family:var(--sans);transition:all 0.15s" onmouseover="this.style.borderColor='var(--red)';this.style.color='var(--red)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text-muted)'">Reset chat</button>
@@ -1458,7 +1537,7 @@
     </div>
     <div class="chat-footer">
       <div class="chat-input-wrap">
-        <textarea id="preview-input" class="chat-textarea" rows="1" placeholder="Type as a customer…" onkeydown="handlePreviewKey(event)"></textarea>
+        <textarea id="preview-input" class="chat-textarea" rows="1" placeholder="Type as a customer…" onkeydown="handlePreviewKey(event)" data-help="Pretend you're a customer and type a message. The bot replies just like it would on WhatsApp — a safe way to test it."></textarea>
         <button id="preview-send-btn" onclick="sendPreviewMessage()" style="background:var(--green);border:none;color:#fff;padding:8px 18px;border-radius:8px;cursor:pointer;font-family:var(--sans);font-size:13px;font-weight:600;transition:all 0.15s;white-space:nowrap;flex-shrink:0">Send</button>
       </div>
     </div>
@@ -1467,7 +1546,7 @@
   <!-- Knowledge Base -->
   <div class="view" id="view-kb">
     <div class="view-header">
-      <div class="view-title">Knowledge Base</div>
+      <div class="view-title" data-help="The facts the bot answers from. Edit the content below; unanswered questions queue up here for you to address.">Knowledge Base</div>
       <div class="view-subtitle">What the bot knows — escalated questions appear below for you to answer and add</div>
     </div>
     <div class="view-body" style="display:flex;flex-direction:column;gap:20px;overflow-y:auto;padding:24px 32px 32px;flex:1">
@@ -1479,7 +1558,7 @@
           <div style="font-family:var(--mono);font-size:11px;color:var(--text-muted)">Bot only answers from the knowledge base — escalates anything not covered</div>
         </div>
         <label class="toggle-wrap">
-          <input type="checkbox" id="strict-mode-toggle">
+          <input type="checkbox" id="strict-mode-toggle" data-help="When ON, the bot only answers using your knowledge base and escalates anything it doesn't know — safest for accuracy. When OFF, it may answer more freely.">
           <span class="toggle-track"><span class="toggle-thumb"></span></span>
         </label>
       </div>
@@ -1488,7 +1567,7 @@
       <div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px 22px;max-width:820px;display:flex;flex-direction:column;gap:12px">
         <div style="display:flex;align-items:center;justify-content:space-between">
           <div class="section-label" style="margin-bottom:0">Knowledge Base Content</div>
-          <button id="save-kb-btn" onclick="saveKB()" style="background:var(--accent);border:none;color:#fff;padding:7px 18px;border-radius:7px;cursor:pointer;font-family:var(--sans);font-size:13px;font-weight:600">Save</button>
+          <button id="save-kb-btn" onclick="saveKB()" data-help="Save the knowledge base. The bot uses this text to answer customer questions from now on." style="background:var(--accent);border:none;color:#fff;padding:7px 18px;border-radius:7px;cursor:pointer;font-family:var(--sans);font-size:13px;font-weight:600">Save</button>
         </div>
         <textarea id="kb-content" placeholder="Write what the bot should know. Use plain language — Q&A format works well:
 
@@ -1526,7 +1605,7 @@ Please cancel at least 24 hours in advance." style="background:var(--void);borde
     <div id="accounts-list-state" style="display:flex;flex-direction:column;flex:1;overflow:hidden">
       <div class="view-header" style="display:flex;align-items:center;justify-content:space-between">
         <div>
-          <div class="view-title">Accounts</div>
+          <div class="view-title" data-help="Your customer list. Click anyone to see their full history, appointments, and balance.">Accounts</div>
           <div class="view-subtitle" id="accounts-subtitle">Customer financials and chat history</div>
         </div>
         <button class="btn-csv" onclick="exportAccountsCSV()">⬇ Export CSV</button>
@@ -1653,7 +1732,7 @@ Please cancel at least 24 hours in advance." style="background:var(--void);borde
   <div class="view" id="view-analytics">
     <div class="view-header" style="display:flex;align-items:center;justify-content:space-between">
       <div>
-        <div class="view-title">Analytics</div>
+        <div class="view-title" data-help="Trends over time — messages handled, appointments booked, and revenue.">Analytics</div>
         <div class="view-subtitle" id="analytics-subtitle">Message and booking activity</div>
       </div>
     </div>
@@ -1704,7 +1783,7 @@ Please cancel at least 24 hours in advance." style="background:var(--void);borde
   <!-- Broadcast -->
   <div class="view" id="view-broadcast">
     <div class="view-header">
-      <div class="view-title">Broadcast</div>
+      <div class="view-title" data-help="Send a single message to many customers at once. Use sparingly — respect customers' inboxes.">Broadcast</div>
       <div class="view-subtitle">Send a message to all or filtered contacts</div>
     </div>
     <div class="broadcast-body">
@@ -1718,7 +1797,7 @@ Please cancel at least 24 hours in advance." style="background:var(--void);borde
         </div>
         <div class="field" style="margin-bottom:14px">
           <label>Message</label>
-          <textarea id="broadcast-msg" rows="5" placeholder="Hi! Just a heads-up that we'll be closed on Monday…"></textarea>
+          <textarea id="broadcast-msg" rows="5" placeholder="Hi! Just a heads-up that we'll be closed on Monday…" data-help="The message that will be sent to your selected customers. Write it once — everyone receives the same text."></textarea>
         </div>
         <div style="display:flex;align-items:center;gap:14px">
           <button onclick="sendBroadcast()" style="background:var(--accent);border:none;color:#fff;padding:9px 22px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:600;font-family:var(--sans);transition:opacity 0.15s" onmouseover="this.style.opacity='.85'" onmouseout="this.style.opacity='1'">Send Broadcast</button>
@@ -1797,6 +1876,33 @@ Please cancel at least 24 hours in advance." style="background:var(--void);borde
 
 <!-- Toast -->
 <div id="toast"></div>
+
+<!-- ── Help system ──────────────────────────────────────────────────────────── -->
+<div id="help-tip" role="tooltip"></div>
+
+<div id="help-switch">
+  <div id="help-track" data-mode="off">
+    <button class="help-stop" data-mode="tooltips" data-help="Tooltips mode: hover over anything to see a short explanation of what it does." title="Tooltips">?</button>
+    <button class="help-stop" data-mode="off" data-help="Help off: no tooltips or tutorial." title="Help off">○</button>
+    <button class="help-stop" data-mode="tutorial" data-help="Tutorial: a guided, step-by-step walkthrough of the whole app for first-time users." title="Tutorial">🎓</button>
+    <div id="help-knob"></div>
+  </div>
+  <div id="help-caption">Help: Off</div>
+</div>
+
+<div id="tutorial-spot"></div>
+<div id="tutorial-callout">
+  <div class="tut-title"></div>
+  <div class="tut-body"></div>
+  <div class="tut-foot">
+    <span class="tut-count"></span>
+    <div class="tut-btns">
+      <button class="tut-btn ghost" id="tut-exit">Exit</button>
+      <button class="tut-btn" id="tut-back">Back</button>
+      <button class="tut-btn primary" id="tut-next">Next</button>
+    </div>
+  </div>
+</div>
 
 <script>
 // ── Navigation ──────────────────────────────────────────────────────────────
@@ -3142,6 +3248,201 @@ if (new URLSearchParams(location.search).get('firstrun')) {
     </div>`);
   document.getElementById('sidebar').style.marginTop = '38px';
 }
+
+// ── Help system (Tooltips / Off / Tutorial) ─────────────────────────────────
+let helpMode = 'off';
+let tutorialIndex = 0;
+
+const TUTORIAL_STEPS = [
+  { view: 'activity', selector: null,
+    title: 'Welcome to Secretary 👋',
+    body: "This quick tour shows you around your dashboard. Use Next and Back to move through it, or Exit anytime. Let's go!" },
+  { view: 'activity', selector: '#sidebar .sidebar-nav',
+    title: 'Your navigation',
+    body: 'These buttons on the left switch between the main sections. We’ll visit each one in order.' },
+  { view: 'activity', selector: '#view-activity .view-header',
+    title: 'Live Activity',
+    body: 'Your home screen. Every customer message and the bot’s reply appears here as it happens, so you can watch conversations in real time.' },
+  { view: 'settings', selector: '#s-BUSINESS_NAME',
+    title: 'Step 1 — Your business',
+    body: 'Start in Settings. Enter your business name and hours so the bot can greet customers correctly and only book within your opening times.' },
+  { view: 'settings', selector: '#s-SERVICES',
+    title: 'Your services & prices',
+    body: 'List what you offer and the prices, one per line. The bot quotes these to customers and uses them when booking appointments.' },
+  { view: 'settings', selector: '#s-WHATSAPP_TOKEN',
+    title: 'Connect WhatsApp',
+    body: 'Paste the access token from your Meta WhatsApp Business account. This is what lets the bot send and receive real WhatsApp messages.' },
+  { view: 'settings', selector: '#s-LLM_PROVIDER',
+    title: 'Choose the AI',
+    body: 'Pick what powers the bot: a free local model on your computer, or a cloud provider like NVIDIA, OpenAI, Anthropic, or Gemini (paste its API key just below).' },
+  { view: 'settings', selector: '#s-AUTO_CONFIRM',
+    title: 'Booking rules',
+    body: 'Decide whether the bot confirms bookings instantly, and how long each appointment slot is. These control how it offers and locks in times.' },
+  { view: 'settings', selector: '#save-btn',
+    title: 'Save your settings',
+    body: 'Click Save whenever you change something here. That’s the whole setup — the rest of the tour shows what each section does day to day.' },
+  { view: 'chat', selector: '#chat-input',
+    title: 'Boss Chat',
+    body: 'Your private line to the AI. Tell it standing rules in plain English (e.g. “always ask for the customer’s email”) and it remembers them for every customer.' },
+  { view: 'kb', selector: '#kb-content',
+    title: 'Knowledge Base',
+    body: 'The facts the bot answers from — prices, policies, FAQs. Anything it can’t answer gets queued here for you to fill in.' },
+  { view: 'preview', selector: '#preview-input',
+    title: 'Test it safely',
+    body: 'Chat with your bot as if you were a customer, without touching WhatsApp. The best way to check it behaves before going live.' },
+  { view: 'calendar', selector: '#view-calendar .view-header',
+    title: 'Calendar',
+    body: 'Every appointment the bot books shows up here, so you always know what’s coming up.' },
+  { view: 'accounts', selector: '#view-accounts .view-title',
+    title: 'Accounts',
+    body: 'Your customer list. Click anyone to see their full chat history, appointments, and balance.' },
+  { view: 'broadcast', selector: '#broadcast-msg',
+    title: 'Broadcast',
+    body: 'Send one message to many customers at once — great for promos or closures. Use it sparingly.' },
+  { view: 'activity', selector: '#help-switch',
+    title: "You're all set! 🎉",
+    body: 'Reopen help anytime from this switch: top = hover tooltips, middle = off, bottom = this tour. Happy hosting!' },
+];
+
+const helpTip = document.getElementById('help-tip');
+
+function showTip(target) {
+  const text = target.getAttribute('data-help');
+  if (!text) return;
+  helpTip.textContent = text;
+  const r = target.getBoundingClientRect();
+  const tr = helpTip.getBoundingClientRect();
+  let top = r.bottom + 8;
+  if (top + tr.height > window.innerHeight - 8) top = r.top - tr.height - 8;
+  top = Math.max(8, top);
+  let left = r.left + r.width / 2 - tr.width / 2;
+  left = Math.max(8, Math.min(left, window.innerWidth - tr.width - 8));
+  helpTip.style.left = left + 'px';
+  helpTip.style.top = top + 'px';
+  helpTip.classList.add('show');
+}
+function hideTip() { helpTip.classList.remove('show'); }
+
+document.addEventListener('mouseover', (e) => {
+  if (helpMode !== 'tooltips') return;
+  const t = e.target.closest('[data-help]');
+  if (t) showTip(t);
+});
+document.addEventListener('mouseout', (e) => {
+  if (helpMode !== 'tooltips') return;
+  const t = e.target.closest('[data-help]');
+  if (t && !t.contains(e.relatedTarget)) hideTip();
+});
+document.addEventListener('focusin', (e) => {
+  if (helpMode !== 'tooltips') return;
+  const t = e.target.closest('[data-help]');
+  if (t) showTip(t);
+});
+document.addEventListener('focusout', () => { if (helpMode === 'tooltips') hideTip(); });
+
+function navBtnFor(view) { return document.querySelector('.nav-btn[data-view="' + view + '"]'); }
+function isViewActive(view) {
+  const v = document.getElementById('view-' + view);
+  return v && v.classList.contains('active');
+}
+
+function renderCallout(step, i) {
+  const c = document.getElementById('tutorial-callout');
+  c.querySelector('.tut-title').textContent = step.title;
+  c.querySelector('.tut-body').textContent = step.body;
+  c.querySelector('.tut-count').textContent = (i + 1) + ' / ' + TUTORIAL_STEPS.length;
+  document.getElementById('tut-back').disabled = i === 0;
+  document.getElementById('tut-next').textContent = i === TUTORIAL_STEPS.length - 1 ? 'Finish' : 'Next';
+}
+
+function layoutStep(step) {
+  const spot = document.getElementById('tutorial-spot');
+  const callout = document.getElementById('tutorial-callout');
+  const el = (step.selector && document.querySelector(step.selector)) || (step.view && navBtnFor(step.view));
+  if (!el) {
+    spot.classList.remove('show');
+    callout.style.transform = 'translate(-50%,-50%)';
+    callout.style.left = '50%';
+    callout.style.top = '50%';
+    callout.classList.add('show');
+    return;
+  }
+  el.scrollIntoView({ block: 'center', inline: 'nearest' });
+  const r = el.getBoundingClientRect();
+  const pad = 8;
+  spot.style.left = (r.left - pad) + 'px';
+  spot.style.top = (r.top - pad) + 'px';
+  spot.style.width = (r.width + pad * 2) + 'px';
+  spot.style.height = (r.height + pad * 2) + 'px';
+  spot.classList.add('show');
+  callout.style.transform = 'none';
+  const cw = callout.offsetWidth, ch = callout.offsetHeight;
+  let top = r.bottom + 14;
+  if (top + ch > window.innerHeight - 12) top = r.top - ch - 14;
+  top = Math.max(12, Math.min(top, window.innerHeight - ch - 12));
+  let left = Math.max(12, Math.min(r.left, window.innerWidth - cw - 12));
+  callout.style.left = left + 'px';
+  callout.style.top = top + 'px';
+  callout.classList.add('show');
+}
+
+function runTutorialStep(i) {
+  tutorialIndex = i;
+  const step = TUTORIAL_STEPS[i];
+  renderCallout(step, i);
+  if (step.view && !isViewActive(step.view)) {
+    switchView(step.view, navBtnFor(step.view));
+    requestAnimationFrame(() => requestAnimationFrame(() => layoutStep(step)));
+  } else {
+    requestAnimationFrame(() => layoutStep(step));
+  }
+}
+
+function onTutResize() { const s = TUTORIAL_STEPS[tutorialIndex]; if (s) layoutStep(s); }
+function onTutKey(e) {
+  if (e.key === 'Escape') setHelpMode('off');
+  else if (e.key === 'ArrowRight') document.getElementById('tut-next').click();
+  else if (e.key === 'ArrowLeft' && tutorialIndex > 0) runTutorialStep(tutorialIndex - 1);
+}
+function startTutorial() {
+  runTutorialStep(0);
+  window.addEventListener('resize', onTutResize);
+  document.addEventListener('keydown', onTutKey);
+}
+function closeTutorialUI() {
+  document.getElementById('tutorial-spot').classList.remove('show');
+  document.getElementById('tutorial-callout').classList.remove('show');
+  window.removeEventListener('resize', onTutResize);
+  document.removeEventListener('keydown', onTutKey);
+}
+
+function setHelpMode(mode) {
+  helpMode = mode;
+  document.getElementById('help-track').setAttribute('data-mode', mode);
+  const label = { tooltips: 'Tooltips', off: 'Off', tutorial: 'Tutorial' }[mode] || 'Off';
+  document.getElementById('help-caption').textContent = 'Help: ' + label;
+  try { localStorage.setItem('helpMode', mode); } catch (_) {}
+  hideTip();
+  if (mode === 'tutorial') startTutorial();
+  else closeTutorialUI();
+}
+
+(function initHelp() {
+  document.querySelectorAll('.help-stop').forEach((b) =>
+    b.addEventListener('click', () => setHelpMode(b.dataset.mode)));
+  document.getElementById('tut-next').addEventListener('click', () => {
+    if (tutorialIndex >= TUTORIAL_STEPS.length - 1) setHelpMode('off');
+    else runTutorialStep(tutorialIndex + 1);
+  });
+  document.getElementById('tut-back').addEventListener('click', () => {
+    if (tutorialIndex > 0) runTutorialStep(tutorialIndex - 1);
+  });
+  document.getElementById('tut-exit').addEventListener('click', () => setHelpMode('off'));
+
+  let saved = localStorage.getItem('helpMode');
+  if (saved !== 'tooltips' && saved !== 'off') saved = 'off'; // never auto-resume tutorial
+  setHelpMode(saved);
+})();
 </script>
 </body>
 </html>
