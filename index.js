@@ -10,32 +10,47 @@ const { makeComplete } = require("./llm/factory");
 const { makeCapabilityCache } = require("./llm/capability");
 const { makeJsonComplete } = require("./llm/transport-json");
 const nativeT = require("./llm/transport-native");
+const db = require("./db");
 
 const app = express();
 app.use(express.json());
 app.use(express.static(path.join(__dirname, "public")));
 
-// ── First-run .env creation ───────────────────────────────────────────────────
-const ENV_PATH = path.join(process.cwd(), ".env");
+// ── Single-file store: migrate legacy files, hydrate settings ─────────────────
+// All settings + data live in secretary.db. On first run we import any pre-existing
+// .env / *.json / *.md files, then load settings into process.env so the rest of the
+// code keeps reading process.env.* unchanged. Real OS env vars still take precedence.
 let firstRun = false;
-
-if (!fs.existsSync(ENV_PATH)) {
+db.migrateLegacy();
+for (const [k, v] of Object.entries(db.allSettings())) {
+  if (process.env[k] === undefined) process.env[k] = v;
+}
+if (!db.getSetting("LLM_PROVIDER")) {
+  // Fresh install — seed local-first, offline-by-default settings.
+  const defaults = {
+    LLM_PROVIDER: "local",
+    LM_STUDIO_URL: "http://localhost:1234",
+    LM_MODEL: "local-model",
+    LLM_API_KEY: "",
+    WHATSAPP_TOKEN: "",
+    WHATSAPP_PHONE_ID: "",
+    VERIFY_TOKEN: "",
+    OWNER_PHONE: "",
+    BUSINESS_NAME: "",
+    SERVICES: "",
+    BUSINESS_HOURS: "Monday-Saturday, 9AM-6PM",
+    PORT: "47821",
+    STRICT_MODE: "false",
+    AUTO_CONFIRM: "true",
+    SLOT_MINUTES: "30",
+    MAX_TOOL_ITERATIONS: "4",
+  };
+  for (const [k, v] of Object.entries(defaults)) {
+    db.setSetting(k, v);
+    if (process.env[k] === undefined) process.env[k] = v;
+  }
   firstRun = true;
-  fs.writeFileSync(ENV_PATH, `LLM_PROVIDER=local
-LM_STUDIO_URL=http://localhost:1234
-LM_MODEL=local-model
-LLM_API_KEY=
-WHATSAPP_TOKEN=
-WHATSAPP_PHONE_ID=
-VERIFY_TOKEN=
-OWNER_PHONE=
-BUSINESS_NAME=
-SERVICES=
-BUSINESS_HOURS=Monday-Saturday, 9AM-6PM
-PORT=47821
-STRICT_MODE=false
-`);
-  console.log("📝 Created default .env — open Settings to configure");
+  console.log("🌱 Fresh install — seeded defaults into secretary.json. Open Settings to configure.");
 }
 
 // ── Auto-update (binary only) ─────────────────────────────────────────────────
@@ -98,37 +113,36 @@ app.get("/admin/update", (req, res) => res.json({
 }));
 
 // ── Knowledge base ───────────────────────────────────────────────────────────
-const KB_FILE = path.join(process.cwd(), "knowledge-base.md");
-const PENDING_KB_FILE = path.join(process.cwd(), "pending-kb.json");
-
+// All persistence now lives in the single secretary.db store (see db.js).
+// Each former data file is one kv row holding its JSON (or raw text for the KB).
 function loadKB() {
-  try { return fs.readFileSync(KB_FILE, "utf8").trim(); } catch (_) { return ""; }
+  return (db.getKV("knowledge-base") || "").trim();
 }
 
 function loadPending() {
-  try { return JSON.parse(fs.readFileSync(PENDING_KB_FILE, "utf8")); } catch (_) { return []; }
+  try { return JSON.parse(db.getKV("pending-kb") || "[]"); } catch (_) { return []; }
 }
 
 function savePending(items) {
-  fs.writeFileSync(PENDING_KB_FILE, JSON.stringify(items, null, 2));
+  db.setKV("pending-kb", JSON.stringify(items, null, 2));
 }
 
-function appendKB(text) { fs.appendFileSync(KB_FILE, `${fs.existsSync(KB_FILE) ? "\n\n" : ""}${text}`); }
-function replaceKB(text) { fs.writeFileSync(KB_FILE, text); }
+function appendKB(text) {
+  const cur = db.getKV("knowledge-base") || "";
+  db.setKV("knowledge-base", cur ? cur + "\n\n" + text : text);
+}
+function replaceKB(text) { db.setKV("knowledge-base", text); }
 
-const NOTES_FILE = path.join(process.cwd(), "customer-notes.json");
-function loadNotes() { try { return JSON.parse(fs.readFileSync(NOTES_FILE, "utf8")); } catch (_) { return {}; } }
-function saveNotes(obj) { fs.writeFileSync(NOTES_FILE, JSON.stringify(obj, null, 2)); }
+function loadNotes() { try { return JSON.parse(db.getKV("customer-notes") || "{}"); } catch (_) { return {}; } }
+function saveNotes(obj) { db.setKV("customer-notes", JSON.stringify(obj, null, 2)); }
 
 // ── Appointments ─────────────────────────────────────────────────────────────
-const APPOINTMENTS_FILE = path.join(process.cwd(), "appointments.json");
-
 function loadAppointments() {
-  try { return JSON.parse(fs.readFileSync(APPOINTMENTS_FILE, "utf8")); } catch (_) { return []; }
+  try { return JSON.parse(db.getKV("appointments") || "[]"); } catch (_) { return []; }
 }
 
 function saveAppointments(list) {
-  fs.writeFileSync(APPOINTMENTS_FILE, JSON.stringify(list, null, 2));
+  db.setKV("appointments", JSON.stringify(list, null, 2));
 }
 
 function makeId() {
@@ -141,11 +155,10 @@ function parseApptDateTime(appt) {
 }
 
 // ── Session persistence ───────────────────────────────────────────────────────
-const SESSIONS_FILE = path.join(process.cwd(), "sessions.json");
 let saveSessionsTimer = null;
 
 function loadSessions() {
-  try { return JSON.parse(fs.readFileSync(SESSIONS_FILE, "utf8")); } catch (_) { return {}; }
+  try { return JSON.parse(db.getKV("sessions") || "{}"); } catch (_) { return {}; }
 }
 
 function saveSessions() {
@@ -154,15 +167,14 @@ function saveSessions() {
   for (const [phone, s] of Object.entries(sessions)) {
     if (phone !== "__preview__" && now - s.lastActive <= SESSION_TIMEOUT_MS) out[phone] = s;
   }
-  try { fs.writeFileSync(SESSIONS_FILE, JSON.stringify(out, null, 2)); } catch (_) {}
+  try { db.setKV("sessions", JSON.stringify(out, null, 2)); } catch (_) {}
 }
 
 // ── Chat log (persistent per-phone history) ───────────────────────────────────
-const CHAT_LOG_FILE = path.join(process.cwd(), "chat-log.json");
-const chatLog = (() => { try { return JSON.parse(fs.readFileSync(CHAT_LOG_FILE, "utf8")); } catch (_) { return {}; } })();
+const chatLog = (() => { try { return JSON.parse(db.getKV("chat-log") || "{}"); } catch (_) { return {}; } })();
 
 function saveChatLog() {
-  try { fs.writeFileSync(CHAT_LOG_FILE, JSON.stringify(chatLog, null, 2)); } catch (_) {}
+  try { db.setKV("chat-log", JSON.stringify(chatLog, null, 2)); } catch (_) {}
 }
 
 function appendChatLog(phone, role, content) {
@@ -173,23 +185,20 @@ function appendChatLog(phone, role, content) {
 }
 
 // ── Payments ──────────────────────────────────────────────────────────────────
-const PAYMENTS_FILE = path.join(process.cwd(), "payments.json");
-
 function loadPayments() {
-  try { return JSON.parse(fs.readFileSync(PAYMENTS_FILE, "utf8")); } catch (_) { return []; }
+  try { return JSON.parse(db.getKV("payments") || "[]"); } catch (_) { return []; }
 }
 
 function savePayments(list) {
-  fs.writeFileSync(PAYMENTS_FILE, JSON.stringify(list, null, 2));
+  db.setKV("payments", JSON.stringify(list, null, 2));
 }
 
 // ── Feedback ──────────────────────────────────────────────────────────────────
-const FEEDBACK_FILE = path.join(process.cwd(), "feedback.json");
 function loadFeedback() {
-  try { return JSON.parse(fs.readFileSync(FEEDBACK_FILE, "utf8")); } catch (_) { return []; }
+  try { return JSON.parse(db.getKV("feedback") || "[]"); } catch (_) { return []; }
 }
 function saveFeedback(list) {
-  fs.writeFileSync(FEEDBACK_FILE, JSON.stringify(list, null, 2));
+  db.setKV("feedback", JSON.stringify(list, null, 2));
 }
 
 // ── Activity log (last 100 entries) ──────────────────────────────────────────
@@ -200,14 +209,12 @@ function logActivity(entry) {
 }
 
 // ── Boss instructions — persisted, injected into every customer conversation ──
-const BOSS_INSTRUCTIONS_FILE = path.join(process.cwd(), "boss-instructions.json");
-
 function loadBossInstructions() {
-  try { return JSON.parse(fs.readFileSync(BOSS_INSTRUCTIONS_FILE, "utf8")); } catch (_) { return []; }
+  try { return JSON.parse(db.getKV("boss-instructions") || "[]"); } catch (_) { return []; }
 }
 
 function saveBossInstructions() {
-  fs.writeFileSync(BOSS_INSTRUCTIONS_FILE, JSON.stringify(bossInstructions, null, 2));
+  db.setKV("boss-instructions", JSON.stringify(bossInstructions, null, 2));
 }
 
 const bossInstructions = loadBossInstructions();
@@ -405,6 +412,9 @@ async function callGemini(messages, maxTokens, temperature) {
 // ── WhatsApp send ─────────────────────────────────────────────────────────────
 async function sendWhatsApp(to, text) {
   const cleanText = (text || "").trim();
+  // Offline / local mode: no WhatsApp credentials — skip the network call so the
+  // app runs cleanly without a Meta connection (use the Test Customer instead).
+  if (!process.env.WHATSAPP_TOKEN || !process.env.WHATSAPP_PHONE_ID) return cleanText;
   await axios.post(
     `https://graph.facebook.com/v19.0/${process.env.WHATSAPP_PHONE_ID}/messages`,
     {
@@ -757,18 +767,9 @@ app.get("/admin/kb", (req, res) => {
 
 app.post("/admin/kb", (req, res) => {
   const { content, strictMode } = req.body;
-  fs.writeFileSync(KB_FILE, content || "");
+  replaceKB(content || "");
   process.env.STRICT_MODE = strictMode ? "true" : "false";
-  const envPath = path.join(process.cwd(), ".env");
-  try {
-    let env = fs.readFileSync(envPath, "utf8");
-    if (/^STRICT_MODE=/m.test(env)) {
-      env = env.replace(/^STRICT_MODE=.*/m, `STRICT_MODE=${process.env.STRICT_MODE}`);
-    } else {
-      env += `\nSTRICT_MODE=${process.env.STRICT_MODE}`;
-    }
-    fs.writeFileSync(envPath, env);
-  } catch (_) {}
+  db.setSetting("STRICT_MODE", process.env.STRICT_MODE);
   res.json({ ok: true });
 });
 
@@ -788,7 +789,7 @@ app.post("/admin/kb/pending/:index/resolve", (req, res) => {
   if (idx < 0 || idx >= items.length) return res.status(404).json({ error: "not found" });
   const item = items[idx];
   const entry = `\n\n**Q: ${item.question}**\n${answer}`;
-  fs.appendFileSync(KB_FILE, entry);
+  db.setKV("knowledge-base", (db.getKV("knowledge-base") || "") + entry);
   items.splice(idx, 1);
   savePending(items);
   res.json({ ok: true });
@@ -925,24 +926,12 @@ app.get("/admin/settings", (req, res) => {
 
 app.post("/admin/settings", (req, res) => {
   const settings = req.body;
-  const envPath = path.join(process.cwd(), ".env");
-
-  // Merge over existing .env so keys absent from the form (e.g. MAX_TOOL_ITERATIONS)
-  // are preserved rather than wiped.
-  let existing = {};
-  try { existing = require("dotenv").parse(fs.readFileSync(envPath, "utf8")); } catch (_) {}
-  const merged = { ...existing, ...settings };
-
-  const lines = Object.entries(merged).map(([k, v]) => {
-    if (String(v).includes("\n")) {
-      return `${k}="${String(v).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n")}"`;
-    }
-    return `${k}=${v}`;
+  // Persist each posted key into the DB and update the live process.env. Keys not
+  // in the form are left untouched (the DB keeps them), so partial saves are safe.
+  Object.entries(settings).forEach(([k, v]) => {
+    db.setSetting(k, String(v));
+    process.env[k] = String(v);
   });
-
-  fs.writeFileSync(envPath, lines.join("\n") + "\n");
-  Object.entries(settings).forEach(([k, v]) => { process.env[k] = String(v); });
-
   res.json({ ok: true, message: "Settings saved. Restart required to apply port changes." });
 });
 

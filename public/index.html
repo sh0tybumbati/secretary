@@ -1232,9 +1232,9 @@
       Secretary
     </div>
     <div class="sidebar-biz" id="biz-name">—</div>
-    <div class="status-row">
+    <div class="status-row" data-help="Connection status: 'live' means WhatsApp is connected and customers can reach the bot; 'local' means it's running on your machine for the Test Customer only.">
       <div class="status-dot"></div>
-      running
+      <span id="status-text">running</span>
     </div>
   </div>
   <div class="sidebar-nav">
@@ -2157,6 +2157,8 @@ async function loadSettings() {
   try {
     const res = await fetch('/admin/settings');
     const s = await res.json();
+    const statusEl = document.getElementById('status-text');
+    if (statusEl) statusEl.textContent = (s.WHATSAPP_TOKEN && s.WHATSAPP_PHONE_ID) ? 'live' : 'running · local';
     ['BUSINESS_NAME','SERVICES','BUSINESS_HOURS','WHATSAPP_TOKEN',
      'WHATSAPP_PHONE_ID','VERIFY_TOKEN','OWNER_PHONE','LM_STUDIO_URL','PORT','SLOT_MINUTES'].forEach(k => {
       const el = document.getElementById('s-' + k);

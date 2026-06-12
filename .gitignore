@@ -18,3 +18,7 @@ chat-log.json
 payments.json
 reminders-sent.json
 customer-notes.json
+
+# Single-file store + migration backups (contain settings/data and secrets)
+secretary.json
+*.bak

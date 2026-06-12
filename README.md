@@ -6,6 +6,25 @@ working across local (LM Studio) and cloud providers (OpenAI, Anthropic, Gemini,
 NVIDIA), with a prompted JSON-action fallback for models without native tools.
 Owners manage the knowledge base and instructions through a separate chat channel.
 
+> **All settings and data live in one file — `secretary.json`** — created in the app's
+> folder on first run. Back it up or move it to migrate everything. (Upgrading from an
+> older version? Your existing `.env` and `*.json`/`*.md` files are imported automatically
+> on first run; the originals are kept as `*.bak`.)
+
+## Run fully offline (local LLM, no cloud, no WhatsApp)
+
+You can run Secretary entirely on your own machine — no API keys, nothing leaves your
+computer — using a local model and the built-in **Test Customer**:
+
+1. Install **LM Studio**, load a chat model, and start its local server (port 1234).
+2. Start Secretary (`node index.js` or the desktop app) and open the admin page.
+3. In **Settings**, set provider to **local** and leave the WhatsApp fields blank.
+   The status indicator reads **"running · local"**.
+4. Use the **Test Customer** page to chat with and test your bot offline.
+
+To go live on WhatsApp later, fill in the WhatsApp fields (the indicator becomes
+**"live"**) and follow the steps below.
+
 ## Prerequisites
 - Node.js 18+
 - LM Studio installed and running
