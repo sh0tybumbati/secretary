@@ -60,7 +60,10 @@ function buildDigest(data, now = new Date()) {
 
   // ── Needs attention ──
   const attention = [];
-  const openEsc = (data.escalations || []).filter((e) => e.status === "open");
+  const openAll = (data.escalations || []).filter((e) => e.status === "open");
+  const approvals = openAll.filter((e) => e.approval);
+  const openEsc = openAll.filter((e) => !e.approval);
+  if (approvals.length) attention.push(`🕐 ${plural(approvals.length, "change request")} waiting for your approval`);
   if (openEsc.length) {
     const oldest = Math.min(...openEsc.map((e) => Date.parse(e.createdAt)));
     attention.push(`⚠️ ${plural(openEsc.length, "conversation")} waiting for you (oldest ${ageText(now - oldest)})`);

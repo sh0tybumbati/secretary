@@ -166,12 +166,22 @@ function customerTurn(messages, now = new Date()) {
     }
   }
 
-  // Slots gathered from this conversation (latest mention wins).
+  // A tapped time slot in the middle of a reschedule is part of the reschedule, not a fresh booking.
+  const recentFlow = userMsgs.slice(0, -1).slice(-6);
+  if (intent === "book" && /i'd like the .* slot/i.test(lastUser) && recentFlow.some((u) => classify(u) === "resched") && !recentFlow.some((u) => classify(u) === "cancel")) intent = "resched";
+
+  // Slots gathered from this conversation (latest mention wins). A reschedule starts from its own first message, so the
+  // date and time of the booking being moved aren't mistaken for the new ones.
+  let scopeFrom = 0;
+  if (intent === "resched") { const i = userMsgs.map(classify).lastIndexOf("resched"); if (i > 0) scopeFrom = i; }
   const slots = { service: null, date: null, time: null, name: null };
   let prevA = "";
+  let userIdx = -1;
   for (const m of messages) {
     if (m.role === "assistant" && m.content) prevA = m.content;
     if (m.role !== "user") continue;
+    userIdx++;
+    if (userIdx < scopeFrom) continue;
     slots.service = parseService(m.content, services) || slots.service;
     const d = parseDate(m.content, now); if (d) slots.date = d;
     const t = parseTime(m.content); if (t) slots.time = t;
@@ -213,8 +223,10 @@ function customerTurn(messages, now = new Date()) {
         return { text: `You have a ${a.service} on ${dayName(a.date)} at ${time12(a.time)}.`, toolCalls: [] };
       }
       case "cancel_appointment":
+        if (r.requested) return { text: `I've sent your cancellation request to the team 🙏 It's not cancelled yet — you'll get a message here as soon as it's confirmed.`, toolCalls: [] };
         return { text: r.cancelled ? `Done — your ${r.appointment.service} on ${dayName(r.appointment.date)} is cancelled. Message me any time to rebook.` : `Sorry — ${r.error || "I couldn't cancel that"}.`, toolCalls: [] };
       case "reschedule_appointment":
+        if (r.requested) return { text: `I've asked the team to move your ${r.appointment.service} to ${dayName(r.proposed.date)} at ${time12(r.proposed.time)} 🙏 It's not changed yet — you'll get a message here once it's confirmed.`, toolCalls: [] };
         return { text: r.rescheduled ? `All moved — you're now booked for ${dayName(r.appointment.date)} at ${time12(r.appointment.time)}. 🌸` : `Sorry — ${r.error || "I couldn't move that"}. Want to pick another time?`, toolCalls: [] };
       case "escalate_to_human":
         return { text: intent === "complaint"

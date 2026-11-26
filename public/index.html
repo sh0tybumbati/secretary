@@ -1624,6 +1624,16 @@
   .cal-dots i.bot { background: var(--green); } .cal-dots i.pending { background: var(--orange); }
   .cal-dots i.cancelled { background: var(--text-muted); opacity: .45; } .cal-dots i.no-show { background: var(--red); }
   .cal-dots b { font-size: 9px; font-weight: 600; color: var(--text-muted); line-height: 7px; }
+
+  /* ── Approval requests ── */
+  .inbox-card.approval { border-left-color: var(--accent); }
+  .inbox-card.approval.handled { border-left-color: var(--border-bright); }
+  .apv-line { margin: 8px 0 6px; font-size: 13.5px; }
+  .apv-change { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-family: var(--mono); font-size: 12.5px; background: var(--raised); border-radius: 9px; padding: 10px 12px; }
+  .apv-change b { color: var(--text-muted); } .apv-from { text-decoration: line-through; text-decoration-color: rgba(148,163,184,.6); color: var(--text-muted); }
+  .apv-to { color: var(--accent); font-weight: 600; } .apv-cancel { color: var(--red); font-weight: 600; }
+  .apv-yes { background: var(--green-solid); color: #fff; border: none; border-radius: 7px; padding: 6px 14px; font-weight: 600; font-size: 12px; cursor: pointer; font-family: var(--sans); }
+  .apv-yes:hover { filter: brightness(1.12); }
 </style>
 </head>
 <body>
@@ -1965,6 +1975,16 @@
                 </div>
                 <label class="toggle-wrap">
                   <input type="checkbox" id="s-SAFETY_ENABLED" data-help="Anyone with your WhatsApp number can message it, and each message can cost an AI reply. With this on, a customer who sends too many messages (or the same one over and over) is paused for a few minutes, very long messages are shortened, and a daily cap stops runaway costs. You're told about it in Needs you.">
+                  <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                </label>
+              </div>
+              <div style="background:var(--raised);border:1px solid var(--border);border-radius:8px;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+                <div>
+                  <div style="font-size:13px;font-weight:600;margin-bottom:3px">Ask me before the AI changes a booking</div>
+                  <div style="font-family:var(--mono);font-size:10px;color:var(--text-muted)">Cancellations &amp; reschedules wait for your OK</div>
+                </div>
+                <label class="toggle-wrap">
+                  <input type="checkbox" id="s-REQUIRE_APPROVAL" data-help="When ON, if a customer asks the AI to cancel or move a booking, the AI tells them it has asked the team. The request appears in Needs you with Approve and Decline buttons; the customer is messaged once you decide. New bookings are unaffected (use 'Auto-confirm bookings' for those). Off by default.">
                   <span class="toggle-track"><span class="toggle-thumb"></span></span>
                 </label>
               </div>
@@ -2874,7 +2894,7 @@ async function loadSettings() {
       const el = document.getElementById('s-' + k);
       if (el) el.value = s[k] || '';
     });
-    ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','INTERACTIVE_MESSAGES','BACKUP_AUTO','SAFETY_ENABLED','DIGEST_ENABLED','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
+    ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','INTERACTIVE_MESSAGES','BACKUP_AUTO','SAFETY_ENABLED','REQUIRE_APPROVAL','DIGEST_ENABLED','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
       const el = document.getElementById('s-' + k);
       if (el) el.checked = s[k] === 'true';
     });
@@ -3011,7 +3031,7 @@ async function saveSettings() {
     const el = document.getElementById('s-' + k);
     if (el) settings[k] = el.value;
   });
-  ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','INTERACTIVE_MESSAGES','BACKUP_AUTO','SAFETY_ENABLED','DIGEST_ENABLED','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
+  ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','INTERACTIVE_MESSAGES','BACKUP_AUTO','SAFETY_ENABLED','REQUIRE_APPROVAL','DIGEST_ENABLED','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
     const el = document.getElementById('s-' + k);
     if (el) settings[k] = el.checked ? 'true' : 'false';
   });
@@ -3220,7 +3240,7 @@ async function refreshInbox(force) {
     const view = document.getElementById('view-inbox');
     if (!view.classList.contains('active')) return;
     // Don't wipe a half-typed reply: only re-render when something changed and the owner isn't typing.
-    const sig = JSON.stringify(d.items.map(e => [e.id, e.status, e.count, e.lastAt, !!e.takeover])) + inboxFilter;
+    const sig = JSON.stringify(d.items.map(e => [e.id, e.status, e.count, e.lastAt, !!e.takeover, e.approval && e.approval.status])) + inboxFilter;
     const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('#inbox-list');
     if (!force && (sig === inboxSig || typing)) return;
     inboxSig = sig;
@@ -3238,6 +3258,7 @@ function renderInbox() {
     return;
   }
   list.innerHTML = items.map(e => {
+    if (e.approval) return approvalCard(e);
     const thread = (e.thread || []).map(m => `<div class="inbox-msg ${m.role}">${m.role === 'user' ? '👤' : '🤖'} ${escHtml(m.content)}</div>`).join('')
       || `<div class="inbox-msg user">👤 ${escHtml(e.lastMessage)}</div>`;
     const open = e.status === 'open';
@@ -3974,6 +3995,47 @@ function calPhoneDefault() {
     x0 = null;
   }, { passive: true });
 })();
+
+
+// ── Approval requests (the AI asking before it cancels / moves a booking) ───
+const niceWhen = (d, t) => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + t;
+
+function approvalCard(e) {
+  const a = e.approval, who = escHtml(e.name || e.phone), f = a.from || {};
+  const open = e.status === 'open';
+  const verb = a.kind === 'cancel' ? 'cancel' : 'move';
+  const change = a.kind === 'cancel'
+    ? `<span class="apv-from">${escHtml(niceWhen(f.date, f.time))}</span><b>→</b><span class="apv-cancel">cancelled</span>`
+    : `<span class="apv-from">${escHtml(niceWhen(f.date, f.time))}</span><b>→</b><span class="apv-to">${escHtml(niceWhen(a.to.date, a.to.time))}</span>`;
+  return `<div class="inbox-card approval ${open ? '' : 'handled'}" data-id="${e.id}">
+    <div class="inbox-top"><span class="inbox-who">${who}</span>${e.name ? `<span class="inbox-phone">${escHtml(e.phone)}</span>` : ''}
+      <span class="inbox-age">${open ? 'waiting ' + ago(e.createdAt) : ago(e.handledAt)}</span></div>
+    <div class="apv-line">🕐 <b>${open ? 'Needs your approval' : (a.status === 'approved' ? '✅ Approved' : '✖ Declined')}</b> — ${open ? `wants to <b>${verb}</b>` : `asked to ${verb}`} their ${escHtml(f.service || 'appointment')}</div>
+    <div class="apv-change">${change}</div>
+    ${open ? `
+    <div class="inbox-reply"><textarea id="ar-${e.id}" rows="1" placeholder="Note to ${escAttr(e.name || 'the customer')} (optional)"></textarea></div>
+    <div class="inbox-actions">
+      <button class="apv-yes" onclick="decideRequest('${e.id}', 'approve')">✅ Approve &amp; tell them</button>
+      <button class="btn-csv" onclick="decideRequest('${e.id}', 'decline')">✖ Decline</button>
+      <span class="sch-hint">They're messaged either way.</span>
+    </div>` : ''}
+  </div>`;
+}
+
+async function decideRequest(id, action, force) {
+  const note = (document.getElementById('ar-' + id) || {}).value || '';
+  try {
+    const r = await fetch(`/admin/escalations/${id}/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message: note, force: !!force }) });
+    const d = await r.json();
+    if (r.status === 409 && d.needsForce) {
+      if (confirm(d.warnings.map(w => '⚠ ' + w.text).join('\n') + '\n\nApprove anyway?')) return decideRequest(id, action, true);
+      return;
+    }
+    if (!r.ok) throw new Error(d.error || 'failed');
+    toast(d.stale ? d.message : action === 'approve' ? 'Approved — the customer has been told' : 'Declined — the customer has been told');
+    refreshInbox(true);
+  } catch (e) { toast('Failed: ' + e.message, true); }
+}
 
 function escHtml(str) {
   return String(str)

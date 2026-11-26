@@ -43,3 +43,10 @@ test("generic failures and unknown tools never throw", () => {
   assert.deepEqual(summarizeActions(undefined), []);
   assert.equal(summarizeActions([{ name: "get_schedule" }]).length, 1);
 });
+
+test("approval-mode requests are shown as asks, not as done", () => {
+  const c = s({ name: "cancel_appointment", args: {}, result: { requested: true, pendingApproval: true, appointment: { service: "Haircut", date: "2026-12-08" } } });
+  assert.deepEqual([c.icon, c.tone, c.text], ["🕐", "warn", "Asked for your OK to cancel Haircut · Dec 8"]);
+  const m = s({ name: "reschedule_appointment", args: {}, result: { requested: true, proposed: { date: "2026-12-09", time: "14:00" } } });
+  assert.deepEqual([m.icon, m.text], ["🕐", "Asked for your OK to move → Dec 9 2:00 PM"]);
+});

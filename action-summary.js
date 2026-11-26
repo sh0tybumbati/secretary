@@ -19,8 +19,8 @@ const RULES = {
     ? ["✅", `Booked ${r.appointment.service} · ${day(r.appointment.date)} ${time12(r.appointment.time)}${r.appointment.status === "pending" ? " (pending)" : ""}`, "ok"]
     : ["❌", `Couldn't book — ${clip(r.error, 70)}`, "err"],
   lookup_appointment: (a, r) => ["🔎", `Looked up bookings (${(r.appointments || []).length})`, "info"],
-  reschedule_appointment: (a, r) => r.rescheduled ? ["🔄", `Rescheduled → ${day(r.appointment.date)} ${time12(r.appointment.time)}`, "ok"] : ["❌", `Couldn't reschedule — ${clip(r.error, 70)}`, "err"],
-  cancel_appointment: (a, r) => r.cancelled ? ["🗑️", `Cancelled ${r.appointment.service} · ${day(r.appointment.date)}`, "ok"] : ["❌", `Couldn't cancel — ${clip(r.error, 70)}`, "err"],
+  reschedule_appointment: (a, r) => r.requested ? ["🕐", `Asked for your OK to move → ${day(r.proposed.date)} ${time12(r.proposed.time)}`, "warn"] : r.rescheduled ? ["🔄", `Rescheduled → ${day(r.appointment.date)} ${time12(r.appointment.time)}`, "ok"] : ["❌", `Couldn't reschedule — ${clip(r.error, 70)}`, "err"],
+  cancel_appointment: (a, r) => r.requested ? ["🕐", `Asked for your OK to cancel ${r.appointment.service} · ${day(r.appointment.date)}`, "warn"] : r.cancelled ? ["🗑️", `Cancelled ${r.appointment.service} · ${day(r.appointment.date)}`, "ok"] : ["❌", `Couldn't cancel — ${clip(r.error, 70)}`, "err"],
   escalate_to_human: (a) => a.kind === "complaint"
     ? ["⚠️", `Escalated to you — ${clip(a.reason, 55)}`, "warn"]
     : ["⚠️", `Escalated to you & logged as a knowledge gap — ${clip(a.reason, 40)}`, "warn"],

@@ -122,6 +122,10 @@ Anyone with your WhatsApp number can message it, and every message can cost an A
 - **Long messages** are shortened before the AI reads them (your chat log keeps the full text).
 - **Block list** — 🚫 Block on any inbox item (or add a number in Settings). Blocked numbers are ignored completely: no reply, no AI call, no record. Unblock any time.
 - Reminder buttons, ratings and conversations you've taken over are never throttled, and today's counts are shown right in the panel.
+- **Approval mode (opt-in)** — turn on *Ask me before the AI changes a booking* and, when a customer asks the AI to cancel or move an appointment, it tells them it has **asked the team** (and that nothing has changed yet).
+  The request appears at the top of **Needs you** as an approval card — old time struck through, the new one beside it — with **Approve** and **Decline** and an optional note to the customer; they're messaged either way.
+  Approving re-checks the slot at that moment (you're warned if it has since been taken or clashes with your other calendar, and can still "Approve anyway"), a reschedule restarts the booking's reminders, and a request for a booking that has since changed is closed gracefully.
+  Replying to the customer in chat never decides a request, and a decision is final. Pending requests also show in the morning digest. Off by default; the demo runs with it on.
 
 ## Backup, restore & export
 

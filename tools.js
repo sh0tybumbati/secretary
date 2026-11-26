@@ -141,6 +141,10 @@ function lookupAppointmentDef(deps) {
   };
 }
 
+// Owner-approval mode: cancellations and reschedules wait for a yes. Off unless the host provides requestApproval.
+const needsApproval = (deps) => !!(deps.getConfig().requireApproval && deps.requestApproval);
+const APPROVAL_NOTE = "The team has to approve this change. It has NOT happened yet — tell the customer you've sent the request and they'll get a message once it's confirmed.";
+
 // ── check_availability ────────────────────────────────────────────────────
 // Structured schedule when the host provides one; otherwise derive it from the
 // legacy free-text business-hours setting.
@@ -179,7 +183,7 @@ function checkAvailabilityDef(deps) {
 function rescheduleAppointmentDef(deps) {
   return {
     name: "reschedule_appointment",
-    description: "Move the customer's existing appointment to a new date/time. Check availability first.",
+    description: "Move the customer's existing appointment to a new date/time. Check availability first. If the result says requested/pendingApproval the move has not happened yet.",
     channels: ["customer"],
     parameters: {
       type: "object",
@@ -196,6 +200,10 @@ function rescheduleAppointmentDef(deps) {
       if (idx === -1) return { error: "Appointment not found for this customer" };
       const check = sched.validateBooking(scheduleOf(deps), bookingsForChecks(deps), { date: args.date, time: args.time, service: list[idx].service, ignoreId: args.id }, deps.getConfig().slotMinutes || 30);
       if (!check.ok) return { error: check.error };
+      if (needsApproval(deps)) {                       // the owner wants to say yes first: file a request instead of moving it
+        const r = deps.requestApproval({ kind: "reschedule", appt: list[idx], to: { date: args.date, time: args.time } });
+        return { requested: true, pendingApproval: true, kind: "reschedule", appointment: list[idx], proposed: { date: args.date, time: args.time }, alreadyPending: !r.created, note: APPROVAL_NOTE };
+      }
       list[idx] = resetReminderState({ ...list[idx], date: args.date, time: args.time });
       deps.saveAppointments(list);
       return { rescheduled: true, appointment: list[idx] };
@@ -207,7 +215,7 @@ function rescheduleAppointmentDef(deps) {
 function cancelAppointmentDef(deps) {
   return {
     name: "cancel_appointment",
-    description: "Cancel the customer's existing appointment.",
+    description: "Cancel the customer's existing appointment. If the result says requested/pendingApproval it has not been cancelled yet.",
     channels: ["customer"],
     parameters: {
       type: "object",
@@ -218,6 +226,10 @@ function cancelAppointmentDef(deps) {
       const list = deps.loadAppointments();
       const idx = list.findIndex((a) => a.id === args.id && a.phone === ctx.phone && a.status !== "cancelled");
       if (idx === -1) return { error: "Appointment not found for this customer" };
+      if (needsApproval(deps)) {
+        const r = deps.requestApproval({ kind: "cancel", appt: list[idx], to: null });
+        return { requested: true, pendingApproval: true, kind: "cancel", appointment: list[idx], alreadyPending: !r.created, note: APPROVAL_NOTE };
+      }
       list[idx] = { ...list[idx], status: "cancelled", cancelledAt: new Date().toISOString() };
       deps.saveAppointments(list);
       return { cancelled: true, appointment: list[idx] };

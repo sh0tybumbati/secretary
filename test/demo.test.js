@@ -280,3 +280,24 @@ test("limit middleware: per-sandbox cap trips first, IP cap is separate and loos
   assert.equal(call("c").next, true); assert.equal(call("d").next, true);
   assert.equal(call("e").status, 429, "but the IP cap eventually applies");
 });
+
+test("brain: rescheduling starts fresh — it doesn't reuse the date/time of the booking being moved", async () => {
+  const e = env();
+  await e.say("I'd like to book a haircut");
+  const day = await e.say("Wednesday");
+  const slot = day.actions[0].result.slots[1].time, date = day.actions[0].result.date;
+  const hh = (t) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`; };
+  await e.say(`I'd like the ${hh(slot)} slot on Wed (${date} ${slot}) for a Haircut.`);
+  await e.say("Aiko");
+  const start = await e.say("I need to reschedule my appointment");
+  assert.deepEqual(names(start), [], "no tool yet: it asks which day");
+  assert.match(start.reply, /Which new day/);
+  const offer = await e.say("Thursday");
+  assert.deepEqual(names(offer), ["lookup_appointment", "offer_time_slots"]);
+  const newDate = offer.actions[1].result.date, newTime = offer.actions[1].result.slots[2].time;
+  assert.notEqual(newDate, date);
+  const moved = await e.say(`I'd like the ${hh(newTime)} slot on Thu (${newDate} ${newTime}) for a Haircut.`);
+  assert.deepEqual(names(moved), ["lookup_appointment", "reschedule_appointment"]);
+  const a = e.deps.loadAppointments().find((x) => x.phone === "5559990001");
+  assert.deepEqual([a.date, a.time], [newDate, newTime]);
+});

@@ -45,7 +45,7 @@ const demoScripted = DEMO && process.env.DEMO_LLM !== "real"; // scripted assist
 if (DEMO) {
   app.set("trust proxy", 1); // behind the host's proxy: req.ip is the visitor, cookies can be Secure
   // Fixed demo business; and make sure the demo can never reach a real WhatsApp account.
-  Object.assign(process.env, demoSeed.BUSINESS, { INTERACTIVE_MESSAGES: "true", STRICT_MODE: "false", AUTO_CONFIRM: "true", SLOT_MINUTES: "30", REMINDER_24H: "true", REMINDER_1H: "true", REMINDER_REPLIES: "true", FOLLOWUP_MESSAGES: "true", DIGEST_ENABLED: "false" });
+  Object.assign(process.env, demoSeed.BUSINESS, { INTERACTIVE_MESSAGES: "true", STRICT_MODE: "false", AUTO_CONFIRM: "true", SLOT_MINUTES: "30", REMINDER_24H: "true", REMINDER_1H: "true", REMINDER_REPLIES: "true", FOLLOWUP_MESSAGES: "true", DIGEST_ENABLED: "false", REQUIRE_APPROVAL: "true" });
   for (const k of ["WHATSAPP_TOKEN", "WHATSAPP_PHONE_ID", "OWNER_PHONE", "VERIFY_TOKEN"]) delete process.env[k];
   if (!demoScripted && !process.env.LLM_API_KEY && (process.env.LLM_PROVIDER || "local") !== "local") {
     console.warn("⚠️  DEMO_LLM=real but no LLM_API_KEY is set — chat will fail. Use DEMO_LLM=scripted (default) for a free demo.");
@@ -423,6 +423,7 @@ IMPORTANT:
 - Never discuss competitor pricing
 - Never share other customers' information`;
 
+  if (getEngineConfig().requireApproval) prompt += `\n- Cancellations and reschedules need the team's approval. After you call cancel_appointment or reschedule_appointment, if the result says requested, tell the customer you've sent the request and they'll get a message once it's confirmed. Never say it has been cancelled or moved until then.`;
   prompt += getEngineConfig().autoConfirm
     ? `\n- After booking a verified slot, confirm it directly to the customer.`
     : `\n- After booking, tell the customer the team will confirm shortly.`;
@@ -632,6 +633,7 @@ function getEngineConfig() {
     slotMinutes: parseInt(process.env.SLOT_MINUTES || "30", 10),
     autoConfirm: process.env.AUTO_CONFIRM !== "false",
     interactive: process.env.INTERACTIVE_MESSAGES !== "false",
+    requireApproval: process.env.REQUIRE_APPROVAL === "true",
   };
 }
 
@@ -670,6 +672,7 @@ function applySettings(obj) {
 }
 
 const toolRegistry = createToolRegistry({
+  requestApproval: (r) => requestApproval(r),
   loadBusyAwareAppointments: () => loadAppointmentsWithBusy(),
   loadGaps: () => gapsRanked(), saveGaps: savePending, ownerAnswerFor,
   applySettings,
@@ -1546,6 +1549,82 @@ app.post("/admin/takeover", (req, res) => {
   res.json({ ok: true, active: on, takeover: on ? activeTakeover(phone) : null });
 });
 
+// ── Owner approval for the AI's cancellations / reschedules ───────────────────
+const whenText = (date, time) => `${moveLib.dayLabel(date)} at ${moveLib.time12(time)}`;
+
+// Called by the cancel/reschedule tools when approval mode is on: queue it for the owner instead of acting.
+function requestApproval({ kind, appt, to }) {
+  const from = { date: appt.date, time: appt.time, service: appt.service, customerName: appt.customerName };
+  const what = `${appt.service || "appointment"} on ${whenText(appt.date, appt.time)}`;
+  const reason = kind === "cancel" ? `Wants to cancel: ${what}` : `Wants to move: ${what} → ${whenText(to.date, to.time)}`;
+  const r = esc.recordApproval(loadEscalations(), { phone: appt.phone, approval: { kind, apptId: appt.id, from, to }, reason, id: makeId() });
+  saveEscalations(r.list);
+  logActivity({ type: "approval-requested", phone: appt.phone, kind });
+  if (r.created && process.env.OWNER_PHONE && appt.phone !== PREVIEW_PHONE) {
+    sendWhatsApp(process.env.OWNER_PHONE, `🕐 Approval needed — ${appt.customerName || appt.phone}\n${reason}\n\nOpen Needs you to approve or decline.`).catch(() => {});
+  }
+  return { created: r.created, id: r.item.id };
+}
+
+// Tell the customer the outcome in their chat (and keep it in their history so the AI knows).
+async function tellCustomer(phone, text) {
+  appendChatLog(phone, "assistant", text, { by: "owner" });
+  getSession(phone).history.push({ role: "assistant", content: text });
+  if (phone === PREVIEW_PHONE) return;
+  logActivity({ type: "owner-reply", phone, reply: text });
+  try { await sendWhatsApp(phone, text); } catch (_) {}
+}
+
+function pendingApprovalItem(req, res) {
+  const item = loadEscalations().find((e) => e.id === req.params.id);
+  if (!item || !item.approval) { res.status(404).json({ error: "not found" }); return null; }
+  if (item.status !== "open") { res.status(409).json({ error: `Already ${item.approval.status}.` }); return null; }
+  return item;
+}
+
+app.post("/admin/escalations/:id/approve", async (req, res) => {
+  const item = pendingApprovalItem(req, res); if (!item) return;
+  const { kind, apptId, to } = item.approval;
+  const appts = loadAppointments();
+  const idx = appts.findIndex((a) => a.id === apptId);
+  const customNote = String(req.body?.message || "").trim();
+  if (idx === -1 || ["cancelled", "no-show"].includes(appts[idx].status)) {            // it changed since the customer asked
+    saveEscalations(esc.resolveApproval(loadEscalations(), item.id, "declined"));
+    return res.json({ ok: true, stale: true, message: "That booking was already changed or cancelled, so there was nothing to do." });
+  }
+  const appt = appts[idx];
+  const what = `${appt.service || "appointment"}`;
+  let text;
+  if (kind === "cancel") {
+    appts[idx] = { ...appt, status: "cancelled", cancelledAt: new Date().toISOString() };
+    text = `Done — your ${what} on ${whenText(appt.date, appt.time)} is cancelled. Message me any time to book again.`;
+  } else {
+    // Re-check at the moment of approval: the slot may have been taken, or the owner's calendar may now clash.
+    const check = moveLib.checkMove(getSchedule(), [...appts, ...busyAppointments()], appt, to, parseInt(process.env.SLOT_MINUTES || "30", 10));
+    if (!check.ok && !req.body?.force) return res.status(409).json({ needsForce: true, warnings: check.warnings, error: "That time no longer looks free." });
+    appts[idx] = reminders.resetReminderState({ ...appt, ...to });
+    text = `Good news — your ${what} has been moved to ${whenText(to.date, to.time)}. ✅`;
+  }
+  saveAppointments(appts);
+  saveEscalations(esc.resolveApproval(loadEscalations(), item.id, "approved"));
+  await tellCustomer(item.phone, customNote ? `${text}\n${customNote}` : text);
+  touchTakeover(item.phone);
+  logActivity({ type: "approval-approved", phone: item.phone, kind });
+  res.json({ ok: true, appointment: appts[idx] });
+});
+
+app.post("/admin/escalations/:id/decline", async (req, res) => {
+  const item = pendingApprovalItem(req, res); if (!item) return;
+  const note = String(req.body?.message || "").trim();
+  const what = item.approval.kind === "cancel" ? "cancel" : "move";
+  const text = `Sorry — we couldn't ${what} your appointment${note ? `: ${note}` : "."} Your booking stays as it was. Reply here and we'll sort something out.`;
+  saveEscalations(esc.resolveApproval(loadEscalations(), item.id, "declined"));
+  await tellCustomer(item.phone, text);
+  touchTakeover(item.phone);
+  logActivity({ type: "approval-declined", phone: item.phone, kind: item.approval.kind });
+  res.json({ ok: true });
+});
+
 // ── Escalation inbox API ──────────────────────────────────────────────────────
 function customerName(phone) {
   const a = loadAppointments().filter((x) => x.phone === phone && x.customerName)
@@ -1569,6 +1648,7 @@ app.get("/admin/escalations", (req, res) => {
 app.post("/admin/escalations/:id/handle", (req, res) => {
   const list = loadEscalations();
   if (!list.some((e) => e.id === req.params.id)) return res.status(404).json({ error: "not found" });
+  if (list.find((e) => e.id === req.params.id).approval) return res.status(409).json({ error: "This is an approval request — approve or decline it." });
   saveEscalations(esc.markHandled(list, req.params.id, "manual"));
   res.json({ ok: true });
 });
@@ -1741,6 +1821,7 @@ app.get("/admin/settings", (req, res) => {
     REMINDER_1H: process.env.REMINDER_1H ?? "true",
     INTERACTIVE_MESSAGES: process.env.INTERACTIVE_MESSAGES ?? "true",
     TAKEOVER_AUTO_RESUME_HOURS: process.env.TAKEOVER_AUTO_RESUME_HOURS || "12",
+    REQUIRE_APPROVAL: process.env.REQUIRE_APPROVAL ?? "false",
     SAFETY_ENABLED: process.env.SAFETY_ENABLED ?? "true",
     SAFETY_RATE_MAX: process.env.SAFETY_RATE_MAX || String(safety.DEFAULTS.maxMessages),
     SAFETY_RATE_WINDOW_MIN: process.env.SAFETY_RATE_WINDOW_MIN || String(safety.DEFAULTS.windowMs / 60000),

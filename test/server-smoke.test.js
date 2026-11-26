@@ -237,3 +237,112 @@ test("manual appointments need a real date and a 24-hour time", async () => {
   assert.equal((await call("PUT", `/admin/appointments/${made.json.id}`, { time: "noon" })).status, 400);
   assert.equal((await call("PUT", `/admin/appointments/${made.json.id}`, { time: "10:15", notes: "ok" })).status, 200);
 });
+
+// ── owner approval for the AI's cancellations and reschedules (the demo runs with it on) ──
+async function bookViaChat(name = "Aiko") {
+  await call("POST", "/admin/simulate/reset");
+  await call("POST", "/admin/simulate", { message: "I'd like to book a haircut" });
+  const slots = (await call("POST", "/admin/simulate", { message: "Wednesday" })).json.interactive.rows;
+  const row = slots[1], [, date, time] = row.id.split("|");
+  const d = new Date(date + "T00:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  await call("POST", "/admin/simulate", { message: `I'd like the ${row.title} slot on ${d} (${date} ${time}) for a Haircut.` });
+  const done = await call("POST", "/admin/simulate", { message: name });
+  assert.equal(done.json.bookings.length, 1, done.text);
+  return done.json.bookings[0];
+}
+const approvals = async () => (await call("GET", "/admin/escalations")).json.items.filter((e) => e.approval);
+
+test("approval mode: the AI asks instead of cancelling; the owner approves and the customer is told", async () => {
+  await call("POST", "/demo/reset");
+  const appt = await bookViaChat();
+  const r = await call("POST", "/admin/simulate", { message: "please cancel my appointment" });
+  assert.match(r.json.reply, /not cancelled yet/);
+  assert.equal(r.json.actions.find((a) => a.icon === "🕐").tone, "warn");
+  const live = () => call("GET", "/admin/appointments").then((x) => x.json.find((a) => a.id === appt.id));
+  assert.equal((await live()).status, "booked", "nothing changed yet");
+
+  const [req] = await approvals();
+  assert.equal(req.approval.status, "pending");
+  assert.equal(req.approval.kind, "cancel");
+  assert.match(req.reason, /Wants to cancel: Haircut/);
+  assert.equal(req.name, "You (Test Customer)");
+  assert.equal((await call("POST", `/admin/escalations/${req.id}/handle`)).status, 409, "can't be waved through as 'handled'");
+  await call("POST", "/admin/reply", { to: "__preview__", message: "one moment!" });            // chatting to them doesn't decide it
+  assert.equal((await approvals()).filter((e) => e.status === "open").length, 1);
+  assert.match((await call("GET", "/admin/digest/preview")).json.text, /1 change request waiting for your approval/);
+
+  const before = new Date(Date.now() - 1000).toISOString();
+  const ok = await call("POST", `/admin/escalations/${req.id}/approve`, {});
+  assert.equal(ok.status, 200, ok.text);
+  assert.equal((await live()).status, "cancelled");
+  const note = (await call("GET", "/admin/preview/owner-messages?after=" + encodeURIComponent(before))).json.messages.map((m) => m.content);
+  assert.ok(note.some((m) => /is cancelled/.test(m)), "the customer was told: " + note.join(" | "));
+  const handled = (await approvals()).find((e) => e.id === req.id);
+  assert.deepEqual([handled.status, handled.approval.status], ["handled", "approved"]);
+  assert.equal((await call("POST", `/admin/escalations/${req.id}/approve`, {})).status, 409, "a decision is final");
+  assert.equal((await call("POST", `/admin/escalations/${req.id}/reopen`)).status, 200);
+  assert.equal((await approvals()).find((e) => e.id === req.id).status, "handled", "…and can't be reopened");
+});
+
+test("approval mode: decline leaves the booking alone and tells the customer why", async () => {
+  await call("POST", "/demo/reset");
+  const appt = await bookViaChat("Ben");
+  await call("POST", "/admin/simulate", { message: "cancel my appointment" });
+  await call("POST", "/admin/simulate", { message: "cancel my appointment" });            // asking again doesn't duplicate the request
+  const open = (await approvals()).filter((e) => e.status === "open");
+  assert.equal(open.length, 1);
+  const before = new Date(Date.now() - 1000).toISOString();
+  assert.equal((await call("POST", `/admin/escalations/${open[0].id}/decline`, { message: "it's inside our 24-hour window" })).status, 200);
+  const a = (await call("GET", "/admin/appointments")).json.find((x) => x.id === appt.id);
+  assert.equal(a.status, "booked");
+  const msgs = (await call("GET", "/admin/preview/owner-messages?after=" + encodeURIComponent(before))).json.messages.map((m) => m.content);
+  assert.ok(msgs.some((m) => /couldn't cancel your appointment: it's inside our 24-hour window/.test(m) && /stays as it was/.test(m)), msgs.join(" | "));
+  assert.equal((await approvals()).find((e) => e.id === open[0].id).approval.status, "declined");
+  assert.equal((await call("POST", `/admin/escalations/${open[0].id}/decline`, {})).status, 409);
+  assert.equal((await call("POST", "/admin/escalations/nope/approve", {})).status, 404);
+  assert.equal((await call("POST", "/admin/escalations/nope/decline", {})).status, 404);
+});
+
+test("approval mode: a reschedule request is re-checked at approval time, can be forced, and resets reminders", async () => {
+  await call("POST", "/demo/reset");
+  const appt = await bookViaChat("Chie");
+  await call("POST", "/admin/simulate", { message: "I need to reschedule my appointment" });
+  const slots = (await call("POST", "/admin/simulate", { message: "Thursday" })).json.interactive.rows;
+  const row = slots[2], [, date, time] = row.id.split("|");
+  const d = new Date(date + "T00:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  const asked = await call("POST", "/admin/simulate", { message: `I'd like the ${row.title} slot on ${d} (${date} ${time}) for a Haircut.` });
+  assert.match(asked.json.reply, /not changed yet/, asked.text);
+  const live = () => call("GET", "/admin/appointments").then((x) => x.json.find((a) => a.id === appt.id));
+  assert.equal((await live()).date, appt.date, "not moved yet");
+  const [req] = (await approvals()).filter((e) => e.status === "open");
+  assert.equal(req.approval.kind, "reschedule");
+  assert.deepEqual(req.approval.to, { date, time });
+  assert.match(req.reason, /Wants to move: Haircut/);
+
+  // meanwhile the owner books that very slot for someone else → approving now would clash
+  await call("POST", "/admin/appointments", { customerName: "Someone Else", phone: "5559", service: "Haircut", date, time, status: "booked" });
+  const clash = await call("POST", `/admin/escalations/${req.id}/approve`, {});
+  assert.equal(clash.status, 409);
+  assert.equal(clash.json.needsForce, true);
+  assert.equal(clash.json.warnings[0].type, "clash");
+  assert.equal((await live()).date, appt.date, "a refused approval changes nothing");
+  assert.equal((await approvals()).find((e) => e.id === req.id).status, "open", "and stays waiting");
+
+  const forced = await call("POST", `/admin/escalations/${req.id}/approve`, { force: true, message: "See you then!" });
+  assert.equal(forced.status, 200, forced.text);
+  const moved = await live();
+  assert.deepEqual([moved.date, moved.time], [date, time]);
+  assert.ok(moved.rescheduledAt && !moved.reminded24h, "reminders start over for the new time");
+});
+
+test("approval mode: approving a request for a booking that has since gone is handled gracefully", async () => {
+  await call("POST", "/demo/reset");
+  const appt = await bookViaChat("Dev");
+  await call("POST", "/admin/simulate", { message: "cancel my appointment" });
+  const [req] = (await approvals()).filter((e) => e.status === "open");
+  await call("PUT", `/admin/appointments/${appt.id}`, { status: "cancelled" });                 // the owner already cancelled it
+  const r = await call("POST", `/admin/escalations/${req.id}/approve`, {});
+  assert.equal(r.status, 200);
+  assert.equal(r.json.stale, true);
+  assert.equal((await approvals()).find((e) => e.id === req.id).status, "handled");
+});

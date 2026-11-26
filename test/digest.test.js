@@ -89,3 +89,17 @@ test("isDue: at/after the time, once per day, within the catch-up window", () =>
   assert.equal(D.isDue({ ...cfg, enabled: false }, new Date("2026-12-08T08:05:00")), false);
   assert.equal(D.isDue({ ...cfg, time: "nope" }, new Date("2026-12-08T08:05:00")), false);
 });
+
+test("pending approval requests get their own line, separate from conversations waiting", () => {
+  const escalations = [
+    { id: "1", status: "open", createdAt: "2026-12-08T05:00:00" },
+    { id: "2", status: "open", createdAt: "2026-12-08T06:00:00", approval: { kind: "cancel", status: "pending" } },
+    { id: "3", status: "open", createdAt: "2026-12-08T06:30:00", approval: { kind: "reschedule", status: "pending" } },
+  ];
+  const t = D.buildDigest({ ...base, escalations }, NOW).text;
+  assert.match(t, /🕐 2 change requests waiting for your approval/);
+  assert.match(t, /⚠️ 1 conversation waiting for you \(oldest 3h\)/);
+  const only = D.buildDigest({ ...base, escalations: [escalations[1]] }, NOW).text;
+  assert.match(only, /1 change request waiting/);
+  assert.doesNotMatch(only, /conversation waiting/);
+});

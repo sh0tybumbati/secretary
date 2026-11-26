@@ -60,3 +60,44 @@ test("old handled items are pruned when recording", () => {
   const r = E.recordEscalation(l, { phone: "2", message: "m", id: "new", now: later });
   assert.deepEqual(r.list.map((e) => e.id), ["new"]);
 });
+
+const appr = (over = {}) => ({ kind: "cancel", apptId: "a1", from: { date: "2026-12-08", time: "10:00", service: "Haircut", customerName: "Aiko" }, to: null, ...over });
+
+test("approval requests are their own inbox items: never merged into a normal escalation, and never closed by a chat reply", () => {
+  let l = E.recordEscalation([], { phone: "1", reason: "Question", message: "hi?", id: "e1", now: t0 }).list;
+  const r = E.recordApproval(l, { phone: "1", approval: appr(), reason: "Wants to cancel", id: "p1", now: min(1) });
+  assert.equal(r.created, true);
+  l = r.list;
+  assert.equal(l.length, 2);
+  assert.equal(l.find((e) => e.id === "p1").approval.status, "pending");
+  // a later ordinary escalation from the same customer folds into e1, not into the approval
+  l = E.recordEscalation(l, { phone: "1", message: "hello??", id: "e2", now: min(2) }).list;
+  assert.equal(l.find((e) => e.id === "e1").count, 2);
+  assert.equal(l.find((e) => e.id === "p1").count, 1);
+  // the owner answering the customer in chat closes the conversation item but leaves the request waiting
+  l = E.markHandledByPhone(l, "1");
+  assert.deepEqual(l.map((e) => [e.id, e.status]), [["e1", "handled"], ["p1", "open"]]);
+  assert.equal(E.pendingApprovals(l).length, 1);
+});
+
+test("asking twice for the same change doesn't pile up requests; a different change does", () => {
+  let l = E.recordApproval([], { phone: "1", approval: appr({ kind: "reschedule", to: { date: "2026-12-09", time: "14:00" } }), reason: "move", id: "p1", now: t0 }).list;
+  const again = E.recordApproval(l, { phone: "1", approval: appr({ kind: "reschedule", to: { date: "2026-12-10", time: "09:00" } }), reason: "move again", id: "p2", now: min(3) });
+  assert.equal(again.created, false);
+  assert.equal(again.list.length, 1);
+  assert.deepEqual(again.item.approval.to, { date: "2026-12-10", time: "09:00" }, "the latest wish wins");
+  assert.equal(E.recordApproval(again.list, { phone: "1", approval: appr({ kind: "cancel" }), reason: "cancel", id: "p3", now: min(4) }).created, true);
+  assert.equal(E.recordApproval(again.list, { phone: "1", approval: appr({ apptId: "other" }), reason: "x", id: "p4", now: min(4) }).created, true);
+});
+
+test("resolving records the outcome; approvals sort ahead of other open items; handled ones keep their outcome", () => {
+  let l = E.recordEscalation([], { phone: "2", message: "m", id: "old", now: t0 }).list;
+  l = E.recordApproval(l, { phone: "1", approval: appr(), reason: "cancel", id: "p1", now: min(30) }).list;
+  assert.deepEqual(E.sortInbox(l).map((e) => e.id), ["p1", "old"], "even though 'old' has waited longer");
+  l = E.resolveApproval(l, "p1", "approved", min(31));
+  const done = l.find((e) => e.id === "p1");
+  assert.deepEqual([done.status, done.handledBy, done.approval.status], ["handled", "approved", "approved"]);
+  assert.equal(E.openCount(l), 1);
+  assert.deepEqual(E.resolveApproval(l, "old", "declined"), l, "only approval items can be resolved this way");
+  assert.deepEqual(E.resolveApproval(l, "p1", "declined").find((e) => e.id === "p1").approval.status, "approved", "already decided");
+});

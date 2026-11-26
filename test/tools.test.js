@@ -359,3 +359,40 @@ test("busy time from another calendar blocks offering and booking (but is never 
   const mv = await reg.dispatch("reschedule_appointment", { id: ok.appointment.id, date: "2026-12-07", time: "11:00" }, ctx);
   assert.match(mv.error, /not available/);
 });
+
+test("approval mode: cancel and reschedule become requests (nothing changes yet); off by default; asking twice is flagged", async () => {
+  const requests = [];
+  const mk = (requireApproval) => {
+    const deps = makeDeps({
+      getConfig: () => ({ businessHours: "Monday-Saturday, 9AM-6PM", slotMinutes: 30, autoConfirm: true, requireApproval }),
+      requestApproval: (r) => { const dup = requests.some((x) => x.appt.id === r.appt.id && x.kind === r.kind); requests.push(r); return { created: !dup }; },
+    });
+    deps.saveAppointments([{ id: "a", phone: "111", customerName: "Aiko", service: "Haircut", date: "2026-12-08", time: "10:00", status: "booked" }]);
+    return { deps, reg: createToolRegistry(deps) };
+  };
+  const ctx = { phone: "111", channel: "customer" };
+
+  const on = mk(true);
+  const c = await on.reg.dispatch("cancel_appointment", { id: "a" }, ctx);
+  assert.deepEqual([c.requested, c.pendingApproval, c.kind, c.cancelled], [true, true, "cancel", undefined]);
+  assert.match(c.note, /NOT happened yet/);
+  assert.equal(on.deps.loadAppointments()[0].status, "booked", "still booked");
+  const m = await on.reg.dispatch("reschedule_appointment", { id: "a", date: "2026-12-09", time: "14:00" }, ctx);
+  assert.deepEqual([m.requested, m.kind, m.proposed], [true, "reschedule", { date: "2026-12-09", time: "14:00" }]);
+  assert.deepEqual([on.deps.loadAppointments()[0].date, on.deps.loadAppointments()[0].time], ["2026-12-08", "10:00"], "not moved");
+  assert.equal((await on.reg.dispatch("cancel_appointment", { id: "a" }, ctx)).alreadyPending, true);
+  // an impossible target is still refused straight away, not queued for the owner
+  const bad = await on.reg.dispatch("reschedule_appointment", { id: "a", date: "2026-12-13", time: "10:00" }, ctx);   // a Sunday
+  assert.match(bad.error, /closed/);
+  assert.equal(requests.filter((r) => r.kind === "reschedule").length, 1);
+  // somebody else's booking is still off limits
+  assert.match((await on.reg.dispatch("cancel_appointment", { id: "a" }, { phone: "999", channel: "customer" })).error, /not found/);
+
+  const off = mk(false);
+  assert.equal((await off.reg.dispatch("cancel_appointment", { id: "a" }, ctx)).cancelled, true, "default behaviour is unchanged");
+  assert.equal(off.deps.loadAppointments()[0].status, "cancelled");
+  // a host that turns the setting on but can't queue requests falls back to acting directly rather than doing nothing
+  const bare = makeDeps({ getConfig: () => ({ businessHours: "Monday-Saturday, 9AM-6PM", slotMinutes: 30, autoConfirm: true, requireApproval: true }) });
+  bare.saveAppointments([{ id: "a", phone: "111", service: "Haircut", date: "2026-12-08", time: "10:00", status: "booked" }]);
+  assert.equal((await createToolRegistry(bare).dispatch("cancel_appointment", { id: "a" }, ctx)).cancelled, true);
+});
