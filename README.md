@@ -1,6 +1,6 @@
-# WhatsApp Secretary Bot — Setup Guide
+# Hisho 秘書 — WhatsApp AI Secretary Setup Guide
 
-An AI secretary for WhatsApp. The bot answers customers, checks real availability,
+(*Hisho* — 秘書 — is Japanese for "secretary".) An AI secretary for WhatsApp. The bot answers customers, checks real availability,
 and **books, reschedules, and cancels appointments via LLM tool-calling** —
 working across local (LM Studio) and cloud providers (OpenAI, Anthropic, Gemini,
 NVIDIA), with a prompted JSON-action fallback for models without native tools.
@@ -13,11 +13,11 @@ Owners manage the knowledge base and instructions through a separate chat channe
 
 ## Run fully offline (local LLM, no cloud, no WhatsApp)
 
-You can run Secretary entirely on your own machine — no API keys, nothing leaves your
+You can run Hisho entirely on your own machine — no API keys, nothing leaves your
 computer — using a local model and the built-in **Test Customer**:
 
 1. Install **LM Studio**, load a chat model, and start its local server (port 1234).
-2. Start Secretary (`node index.js` or the desktop app) and open the admin page.
+2. Start Hisho (`node index.js` or the desktop app) and open the admin page.
 3. In **Settings**, set provider to **local** and leave the WhatsApp fields blank.
    The status indicator reads **"running · local"**.
 4. Use the **Test Customer** page to chat with and test your bot offline.

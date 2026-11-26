@@ -1,5 +1,5 @@
 {
-  "productName": "Secretary",
+  "productName": "Hisho",
   "version": "0.1.0",
   "identifier": "com.secretary.app",
   "build": {
@@ -8,7 +8,7 @@
   "app": {
     "windows": [
       {
-        "title": "Secretary",
+        "title": "Hisho 秘書",
         "url": "about:blank",
         "width": 1280,
         "height": 820,

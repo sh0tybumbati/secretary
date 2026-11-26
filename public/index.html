@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Secretary — Admin</title>
+<title>Hisho 秘書 — Admin</title>
 <link rel="icon" type="image/png" href="/icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
@@ -1229,7 +1229,7 @@
   <div class="sidebar-header">
     <div class="sidebar-logo">
       <img src="/icon.png" style="width:28px;height:28px;border-radius:7px;object-fit:cover;flex-shrink:0">
-      Secretary
+      Hisho <span style="font-weight:400;opacity:.6;font-size:.85em">秘書</span>
     </div>
     <div class="sidebar-biz" id="biz-name">—</div>
     <div class="status-row" data-help="Connection status: 'live' means WhatsApp is connected and customers can reach the bot; 'local' means it's running on your machine for the Test Customer only.">
@@ -1964,9 +1964,9 @@ async function refreshLog() {
     }
     if (newEsc > lastEscalationCount && Notification.permission === 'granted') {
       const newest = msgs.filter(e => e.escalated).at(-1);
-      new Notification('⚠️ Secretary — Escalation', {
+      new Notification('⚠️ Hisho — Escalation', {
         body: `Customer ${newest?.phone || ''} needs your attention`,
-        tag: 'secretary-escalation',
+        tag: 'hisho-escalation',
       });
     }
     lastEscalationCount = newEsc;
@@ -2183,7 +2183,7 @@ async function loadSettings() {
 
     if (s.BUSINESS_NAME) {
       document.getElementById('biz-name').textContent = s.BUSINESS_NAME;
-      document.title = s.BUSINESS_NAME + ' — Secretary';
+      document.title = s.BUSINESS_NAME + ' — Hisho';
     }
   } catch(e) {}
 }
@@ -2324,7 +2324,7 @@ async function saveSettings() {
 
     if (settings.BUSINESS_NAME) {
       document.getElementById('biz-name').textContent = settings.BUSINESS_NAME;
-      document.title = settings.BUSINESS_NAME + ' — Secretary';
+      document.title = settings.BUSINESS_NAME + ' — Hisho';
     }
   } catch(e) {
     toast('Failed to save: ' + e.message, true);
@@ -3257,7 +3257,7 @@ let tutorialIndex = 0;
 
 const TUTORIAL_STEPS = [
   { view: 'activity', selector: null,
-    title: 'Welcome to Secretary 👋',
+    title: 'Welcome to Hisho 👋',
     body: "This quick tour shows you around your dashboard. Use Next and Back to move through it, or Exit anytime. Let's go!" },
   { view: 'activity', selector: '#sidebar .sidebar-nav',
     title: 'Your navigation',

@@ -1,5 +1,5 @@
 // ── Single-file store ─────────────────────────────────────────────────────────
-// All of Secretary's settings and data live in one portable JSON file
+// All of Hisho's settings and data live in one portable JSON file
 // (secretary.json) — easy to back up or move. A pure-JS store: no native module,
 // no extra dependency, and it bundles cleanly into the pkg binaries and the desktop
 // app. Everything that touches the file is contained here, so the backend could be

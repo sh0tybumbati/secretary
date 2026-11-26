@@ -142,7 +142,7 @@ jobs:
             The server, admin panel, and all features are bundled — just open the app.
 
             > Apps are unsigned. macOS: if Gatekeeper blocks it, run
-            > `xattr -dr com.apple.quarantine /Applications/Secretary.app`.
+            > `xattr -dr com.apple.quarantine /Applications/Hisho.app`.
             > Windows: SmartScreen → *More info → Run anyway*.
           releaseDraft: false
           prerelease: false

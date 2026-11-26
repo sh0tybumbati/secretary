@@ -1105,7 +1105,7 @@ function killPort(port) {
 
 function startServer() {
   app.listen(PORT, () => {
-    console.log(`\n🚀 Secretary bot running on port ${PORT}`);
+    console.log(`\n🚀 Hisho (秘書) running on port ${PORT}`);
     console.log(`📡 LM Studio: ${process.env.LM_STUDIO_URL || "http://localhost:1234"}`);
     console.log(`💼 Business: ${process.env.BUSINESS_NAME || "(not set)"}`);
     console.log(`🖥️  Admin panel: ${url}\n`);
@@ -1119,7 +1119,7 @@ function startServer() {
 
 axios.get(`${url}/health`, { timeout: 2000 })
   .then(() => {
-    console.log(`✅ Secretary already running — opening dashboard`);
+    console.log(`✅ Hisho already running — opening dashboard`);
     openBrowser();
     process.exit(0);
   })
