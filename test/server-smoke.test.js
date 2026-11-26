@@ -1,0 +1,111 @@
+// Boots the REAL server (demo mode, scripted assistant, random port) and exercises the admin API.
+// Unit tests can't catch a ReferenceError in a route handler; this can.
+const { test, before, after } = require("node:test");
+const assert = require("node:assert");
+const { spawn } = require("node:child_process");
+const net = require("node:net");
+const path = require("node:path");
+
+let proc, base, cookie = "";
+const out = [];
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer().listen(0, () => { const p = s.address().port; s.close(() => resolve(p)); });
+    s.on("error", reject);
+  });
+}
+
+async function call(method, url, body) {
+  const res = await fetch(base + url, {
+    method,
+    headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const set = res.headers.get("set-cookie");
+  if (set) cookie = set.split(";")[0];
+  const text = await res.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch (_) {}
+  return { status: res.status, json, text };
+}
+
+before(async () => {
+  const port = await freePort();
+  base = `http://127.0.0.1:${port}`;
+  proc = spawn(process.execPath, [path.join(__dirname, "..", "index.js")], {
+    cwd: path.join(__dirname, ".."),
+    env: { ...process.env, DEMO_MODE: "true", PORT: String(port), SECRETARY_DATA: path.join(require("os").tmpdir(), `hisho-smoke-${port}.json`) },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  proc.stdout.on("data", (d) => out.push(String(d)));
+  proc.stderr.on("data", (d) => out.push(String(d)));
+  for (let i = 0; i < 60; i++) {
+    try { if ((await fetch(base + "/health")).ok) return; } catch (_) {}
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error("server did not start:\n" + out.join(""));
+});
+
+after(() => { if (proc) proc.kill(); });
+
+test("every admin GET endpoint answers 200 with JSON", async () => {
+  const gets = ["/admin/logs", "/admin/appointments", "/admin/accounts", "/admin/cashflow", "/admin/analytics", "/admin/kb", "/admin/kb/pending",
+    "/admin/instructions", "/admin/settings", "/admin/feedback", "/admin/bentos", "/admin/bentos/suggestions", "/admin/escalations", "/admin/schedule",
+    "/admin/digest/preview", "/admin/models", "/admin/update", "/demo/info", "/health"];
+  for (const url of gets) {
+    const r = await call("GET", url);
+    assert.equal(r.status, 200, `${url} → ${r.status} ${r.text.slice(0, 200)}`);
+    assert.ok(r.json !== null, `${url} returned non-JSON`);
+  }
+});
+
+test("Test Customer chat: greeting, booking flow pieces, escalation", async () => {
+  const hi = await call("POST", "/admin/simulate", { message: "Hi!" });
+  assert.equal(hi.status, 200, hi.text);
+  assert.equal(hi.json.interactive.type, "buttons");
+  const gift = await call("POST", "/admin/simulate", { message: "Do you sell gift cards?" });
+  assert.equal(gift.json.escalated, true);
+  const esc = await call("GET", "/admin/escalations");
+  assert.ok(esc.json.items.some((e) => e.name === "You (Test Customer)"));
+});
+
+test("Boss Chat (the route that once referenced a removed variable) works and keeps history", async () => {
+  const a = await call("POST", "/admin/chat", { message: "Track my cancellations" });
+  assert.equal(a.status, 200, a.text);
+  assert.match(a.json.reply, /added/i);
+  const b = await call("POST", "/admin/chat", { message: "show my schedule" });
+  assert.equal(b.status, 200, b.text);
+  assert.match(b.json.reply, /Mon–Fri/);
+  const list = await call("GET", "/admin/bentos");
+  assert.ok(list.json.some((x) => /Cancellation/.test(x.title)));
+});
+
+test("write endpoints: instructions, KB gaps, bentos, escalation replies, reset", async () => {
+  assert.equal((await call("POST", "/admin/instructions", { instruction: "be kind" })).status, 200);
+  const gaps = await call("GET", "/admin/kb/pending");
+  const gap = gaps.json.items[0];
+  const draft = await call("POST", `/admin/kb/pending/${gap.id}/draft`);
+  assert.equal(draft.status, 200, draft.text);
+  const resolve = await call("POST", `/admin/kb/pending/${gap.id}/resolve`, { answer: "Yes, we do." });
+  assert.equal(resolve.status, 200, resolve.text);
+  const ai = await call("POST", "/admin/bentos/ai", { prompt: "show me revenue" });
+  assert.equal(ai.status, 200, ai.text);
+  const esc = (await call("GET", "/admin/escalations")).json.items.find((e) => e.status === "open");
+  const reply = await call("POST", `/admin/escalations/${esc.id}/reply`, { message: "On it!" });
+  assert.equal(reply.status, 200, reply.text);
+  assert.equal((await call("POST", "/demo/reset")).status, 200);
+  assert.ok((await call("GET", "/admin/appointments")).json.length > 100);
+});
+
+test("demo guardrails: read-only settings, no webhook", async () => {
+  const r = await call("POST", "/admin/settings", { BUSINESS_NAME: "HACKED" });
+  assert.match(r.json.message, /demo/i);
+  assert.equal((await call("GET", "/admin/settings")).json.BUSINESS_NAME, "Sakura Hair Studio");
+  assert.equal((await call("POST", "/webhook", {})).status, 404);
+});
+
+test("server logged no uncaught errors", () => {
+  const log = out.join("");
+  assert.doesNotMatch(log, /ReferenceError|TypeError|Unhandled|at .*index\.js/i, log.slice(-800));
+});

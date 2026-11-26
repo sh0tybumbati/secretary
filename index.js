@@ -1053,7 +1053,7 @@ app.post("/admin/chat", async (req, res) => {
 
   try {
     const result = await runConversation({
-      messages: [{ role: "system", content: getBossSystemPrompt() }, ...bossHistory],
+      messages: [{ role: "system", content: getBossSystemPrompt() }, ...BH()],
       channel: "owner",
       phone: "__owner__",
       maxTokens: 1000,
