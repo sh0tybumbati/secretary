@@ -1452,6 +1452,32 @@
         </div>
 
         <div class="settings-section full">
+          <div class="section-label">Reminder messages</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start">
+            <div class="field">
+              <label>24h reminder text</label>
+              <textarea id="s-REMINDER_TEMPLATE_24H" rows="3" data-help="Sent about a day before. Placeholders: {name} {service} {date} {time} {location} {business}."></textarea>
+              <div class="field-hint">Placeholders: {name} {service} {date} {time} {location} {business}</div>
+            </div>
+            <div class="field">
+              <label>1h reminder text</label>
+              <textarea id="s-REMINDER_TEMPLATE_1H" rows="3" data-help="Sent about an hour before. Same placeholders as the 24h text."></textarea>
+              <div class="field-hint">Same placeholders</div>
+            </div>
+            <div style="background:var(--raised);border:1px solid var(--border);border-radius:8px;padding:14px 16px;display:flex;align-items:center;justify-content:space-between">
+              <div>
+                <div style="font-size:13px;font-weight:600;margin-bottom:3px">Reply C / X to reminders</div>
+                <div style="font-family:var(--mono);font-size:10px;color:var(--text-muted)">"C" confirms, "X" cancels the booking</div>
+              </div>
+              <label class="toggle-wrap">
+                <input type="checkbox" id="s-REMINDER_REPLIES" data-help="When ON, a customer replying just C (confirm) or X (cancel) to a reminder updates their appointment automatically, and you are alerted on cancellations.">
+                <span class="toggle-track"><span class="toggle-thumb"></span></span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-section full">
           <div class="section-label">Language</div>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;align-items:start">
             <div class="field">
@@ -2160,11 +2186,11 @@ async function loadSettings() {
     const statusEl = document.getElementById('status-text');
     if (statusEl) statusEl.textContent = (s.WHATSAPP_TOKEN && s.WHATSAPP_PHONE_ID) ? 'live' : 'running · local';
     ['BUSINESS_NAME','SERVICES','BUSINESS_HOURS','WHATSAPP_TOKEN',
-     'WHATSAPP_PHONE_ID','VERIFY_TOKEN','OWNER_PHONE','LM_STUDIO_URL','PORT','SLOT_MINUTES'].forEach(k => {
+     'WHATSAPP_PHONE_ID','VERIFY_TOKEN','OWNER_PHONE','LM_STUDIO_URL','PORT','SLOT_MINUTES','REMINDER_TEMPLATE_24H','REMINDER_TEMPLATE_1H'].forEach(k => {
       const el = document.getElementById('s-' + k);
       if (el) el.value = s[k] || '';
     });
-    ['REMINDER_24H','REMINDER_1H','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
+    ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
       const el = document.getElementById('s-' + k);
       if (el) el.checked = s[k] === 'true';
     });
@@ -2294,13 +2320,14 @@ async function loadModels(auto) {
 async function saveSettings() {
   const keys = ['BUSINESS_NAME','SERVICES','BUSINESS_HOURS','WHATSAPP_TOKEN',
                  'WHATSAPP_PHONE_ID','VERIFY_TOKEN','OWNER_PHONE','LM_STUDIO_URL',
-                 'LLM_PROVIDER','LLM_API_KEY','PORT','PREFERRED_LANGUAGE','SLOT_MINUTES'];
+                 'LLM_PROVIDER','LLM_API_KEY','PORT','PREFERRED_LANGUAGE','SLOT_MINUTES',
+                 'REMINDER_TEMPLATE_24H','REMINDER_TEMPLATE_1H'];
   const settings = {};
   keys.forEach(k => {
     const el = document.getElementById('s-' + k);
     if (el) settings[k] = el.value;
   });
-  ['REMINDER_24H','REMINDER_1H','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
+  ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
     const el = document.getElementById('s-' + k);
     if (el) settings[k] = el.checked ? 'true' : 'false';
   });

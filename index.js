@@ -11,6 +11,7 @@ const { makeCapabilityCache } = require("./llm/capability");
 const { makeJsonComplete } = require("./llm/transport-json");
 const nativeT = require("./llm/transport-native");
 const db = require("./db");
+const reminders = require("./reminders");
 
 const app = express();
 app.use(express.json());
@@ -149,10 +150,7 @@ function makeId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
 
-function parseApptDateTime(appt) {
-  if (!appt.date || !appt.time) return null;
-  try { return new Date(`${appt.date}T${appt.time}:00`); } catch (_) { return null; }
-}
+const parseApptDateTime = (appt) => reminders.parseApptDateTime(appt);
 
 // ── Session persistence ───────────────────────────────────────────────────────
 let saveSessionsTimer = null;
@@ -549,7 +547,9 @@ app.put("/admin/appointments/:id", (req, res) => {
   const list = loadAppointments();
   const idx = list.findIndex(a => a.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: "not found" });
-  list[idx] = { ...list[idx], ...req.body, id: list[idx].id };
+  const prev = list[idx];
+  list[idx] = { ...prev, ...req.body, id: prev.id };
+  if (list[idx].date !== prev.date || list[idx].time !== prev.time) list[idx] = reminders.resetReminderState(list[idx]);
   saveAppointments(list);
   res.json(list[idx]);
 });
@@ -915,6 +915,9 @@ app.get("/admin/settings", (req, res) => {
     PORT: process.env.PORT || "3000",
     REMINDER_24H: process.env.REMINDER_24H ?? "true",
     REMINDER_1H: process.env.REMINDER_1H ?? "true",
+    REMINDER_REPLIES: process.env.REMINDER_REPLIES ?? "true",
+    REMINDER_TEMPLATE_24H: process.env.REMINDER_TEMPLATE_24H || reminders.DEFAULT_TEMPLATES["24h"],
+    REMINDER_TEMPLATE_1H: process.env.REMINDER_TEMPLATE_1H || reminders.DEFAULT_TEMPLATES["1h"],
     FOLLOWUP_MESSAGES: process.env.FOLLOWUP_MESSAGES ?? "true",
     PREFERRED_LANGUAGE: process.env.PREFERRED_LANGUAGE || "English",
     AUTO_DETECT_LANGUAGE: process.env.AUTO_DETECT_LANGUAGE ?? "true",
@@ -965,6 +968,34 @@ app.post("/webhook", async (req, res) => {
     session.history.push({ role: "user", content: incomingText });
     if (session.history.length > 20) session.history = session.history.slice(-20);
     appendChatLog(from, "user", incomingText);
+
+    // Quick replies to a reminder: "C" confirms, "X" cancels
+    const quick = process.env.REMINDER_REPLIES !== "false" && reminders.parseReminderReply(incomingText);
+    if (quick) {
+      const all = loadAppointments();
+      const target = reminders.findReminderTarget(all, from, Date.now());
+      if (target) {
+        const i = all.findIndex(a => a.id === target.id);
+        let reply;
+        if (quick === "confirm") {
+          all[i] = { ...all[i], confirmedByCustomer: true, confirmedAt: new Date().toISOString() };
+          reply = `Thanks${all[i].customerName ? " " + all[i].customerName.split(" ")[0] : ""}! You're confirmed for ${all[i].date} at ${all[i].time}. See you then! 👋`;
+        } else {
+          all[i] = { ...all[i], status: "cancelled", cancelledAt: new Date().toISOString() };
+          reply = `No problem — your ${all[i].service || "appointment"} on ${all[i].date} at ${all[i].time} is cancelled. Message me any time to book again.`;
+        }
+        saveAppointments(all);
+        logActivity({ type: quick === "confirm" ? "reminder-confirmed" : "reminder-cancelled", phone: from, apptId: target.id });
+        appendChatLog(from, "assistant", reply);
+        try {
+          await sendWhatsApp(from, reply);
+          if (quick === "cancel" && process.env.OWNER_PHONE) {
+            await sendWhatsApp(process.env.OWNER_PHONE, `❌ ${all[i].customerName || from} cancelled their ${all[i].service || "appointment"} on ${all[i].date} at ${all[i].time} (via reminder reply).`);
+          }
+        } catch (_) {}
+        return;
+      }
+    }
 
     // Detect feedback rating reply
     const nowMs = Date.now();
@@ -1054,18 +1085,21 @@ async function runReminderCheck() {
     const name = (appt.customerName || "there").split(" ")[0];
     const service = appt.service || "appointment";
 
-    if (process.env.REMINDER_24H !== "false" && !appt.reminded24h && ms > 0 && ms <= 25 * 3600000 && ms >= 23 * 3600000) {
+    const due = reminders.dueReminders(appt, now, {
+      h24: process.env.REMINDER_24H !== "false",
+      h1: process.env.REMINDER_1H !== "false",
+    });
+    // If both are due (e.g. after downtime) send only the most imminent one.
+    const window = due.includes("1h") ? "1h" : due[0];
+    if (window) {
+      const tpl = (window === "24h" ? process.env.REMINDER_TEMPLATE_24H : process.env.REMINDER_TEMPLATE_1H)
+        || reminders.DEFAULT_TEMPLATES[window];
       try {
-        await sendWhatsApp(appt.phone, `Hi ${name}! Reminder: your ${service} is tomorrow at ${appt.time}. Reply if you need to reschedule.`);
-        appt.reminded24h = true; changed = true;
-        logActivity({ type: "reminder", phone: appt.phone, window: "24h" });
-      } catch (_) {}
-    }
-    if (process.env.REMINDER_1H !== "false" && !appt.reminded1h && ms > 0 && ms <= 65 * 60000 && ms >= 55 * 60000) {
-      try {
-        await sendWhatsApp(appt.phone, `Hi ${name}! Your ${service} is in about 1 hour. See you soon! 👋`);
-        appt.reminded1h = true; changed = true;
-        logActivity({ type: "reminder", phone: appt.phone, window: "1h" });
+        await sendWhatsApp(appt.phone, reminders.renderTemplate(tpl, appt, process.env.BUSINESS_NAME));
+        appt.reminded24h = true;
+        if (window === "1h") appt.reminded1h = true;
+        changed = true;
+        logActivity({ type: "reminder", phone: appt.phone, window, apptId: appt.id });
       } catch (_) {}
     }
     if (process.env.FOLLOWUP_MESSAGES !== "false" && !appt.feedbackSent && ms < -3600000 && ms > -7200000 && appt.status !== "cancelled" && appt.status !== "no-show") {

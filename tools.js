@@ -1,5 +1,7 @@
 // Lightweight JSON-Schema check: required keys present + primitive types.
 // Sufficient for our flat tool schemas; avoids a dependency.
+const { resetReminderState } = require("./reminders");
+
 function validateArgs(schema, args) {
   if (!schema || schema.type !== "object") return null;
   const props = schema.properties || {};
@@ -194,7 +196,7 @@ function rescheduleAppointmentDef(deps) {
       if (idx === -1) return { error: "Appointment not found for this customer" };
       const clash = list.some((a) => a.id !== args.id && a.status !== "cancelled" && a.date === args.date && a.time === args.time);
       if (clash) return { error: "That slot is not available" };
-      list[idx] = { ...list[idx], date: args.date, time: args.time };
+      list[idx] = resetReminderState({ ...list[idx], date: args.date, time: args.time });
       deps.saveAppointments(list);
       return { rescheduled: true, appointment: list[idx] };
     },

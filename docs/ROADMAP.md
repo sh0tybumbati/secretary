@@ -1,0 +1,25 @@
+# Hisho roadmap
+
+Suggestions agreed to be implemented. Tick items off as they ship.
+
+## Features
+- [x] Appointment reminders — templates, catch-up after downtime, C/X quick replies, reset on reschedule *(first pass)*
+- [ ] Business hours, holidays, per-service durations, buffer time, out-of-hours auto-reply
+- [ ] Google / Outlook two-way calendar sync
+- [ ] Multi-language replies (+ Japanese admin UI)
+- [ ] Daily digest to the owner (today's bookings, escalations, unanswered questions)
+- [ ] Knowledge-base gap finder (unanswered questions → one-click KB entries)
+- [ ] WhatsApp quick-reply buttons / lists for time slots
+- [ ] Payments / deposits at booking
+- [ ] Backup & export (JSON, CSV, scheduled backups)
+- [ ] Safety rails (rate limits, spam filter, owner-approval mode for risky actions)
+
+## UX
+- [ ] Group sidebar: Inbox / Schedule / Knowledge / Insights & Setup
+- [ ] Escalation inbox with sidebar badge ("Needs you")
+- [ ] First-run setup checklist
+- [ ] Command palette (Ctrl/Cmd+K)
+- [ ] Show tool-call chips in the test chat
+- [ ] Per-conversation human-takeover toggle + typing indicator
+- [ ] Drag-to-reschedule in the calendar (notifies customer)
+- [ ] Light/dark themes; mobile layout check

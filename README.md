@@ -25,6 +25,16 @@ computer — using a local model and the built-in **Test Customer**:
 To go live on WhatsApp later, fill in the WhatsApp fields (the indicator becomes
 **"live"**) and follow the steps below.
 
+## Appointment reminders
+
+Hisho messages customers automatically (Settings → Automation / Reminder messages):
+
+- **24h and 1h reminders**, each with an editable template (`{name} {service} {date} {time} {location} {business}`).
+- **Catch-up:** if the app was offline at the exact moment, the reminder is still sent when it comes back (unless the appointment is too close).
+- **No pointless pings:** bookings made inside a reminder window skip it; pending, cancelled and no-show bookings are never reminded.
+- **Quick replies:** a customer replying just **C** confirms and **X** cancels; the owner is alerted on cancellations. Toggle with *Reply C / X to reminders*.
+- **Rescheduling** (by the customer or in the dashboard) resets reminders for the new time.
+
 ## Prerequisites
 - Node.js 18+
 - LM Studio installed and running
