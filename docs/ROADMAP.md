@@ -24,7 +24,7 @@ Suggestions agreed to be implemented. Tick items off as they ship.
 - [x] Escalation inbox with sidebar badge ("Needs you") *(ideas: SLA timers / overdue highlighting, snooze, takeover mode that pauses the bot for that customer)*
 - [ ] First-run setup checklist
 - [ ] Command palette (Ctrl/Cmd+K)
-- [ ] Show tool-call chips in the test chat
+- [x] Show tool-call chips in the test chat *(also in Boss Chat; ideas: click a chip to open the booking / bento / gap it refers to)*
 - [ ] Per-conversation human-takeover toggle + typing indicator
 - [ ] Drag-to-reschedule in the calendar (notifies customer)
 - [ ] Light theme *(mobile layout done: icon-rail sidebar, single-column settings, wrapping calendar toolbar — still to polish: calendar week/day views and the accounts table on phones)*

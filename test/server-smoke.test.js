@@ -109,3 +109,19 @@ test("server logged no uncaught errors", () => {
   const log = out.join("");
   assert.doesNotMatch(log, /ReferenceError|TypeError|Unhandled|at .*index\.js/i, log.slice(-800));
 });
+
+test("chats report what the AI did (chips data), for customers and the owner", async () => {
+  await call("POST", "/demo/reset");
+  await call("POST", "/admin/simulate", { message: "I'd like to book a haircut" });
+  const slots = await call("POST", "/admin/simulate", { message: "Wednesday" });
+  assert.deepEqual(slots.json.actions.map((a) => a.icon), ["👆"]);
+  assert.match(slots.json.actions[0].text, /^Offered \d+ times on /);
+  const gift = await call("POST", "/admin/simulate", { message: "Do you sell gift cards?" });
+  assert.equal(gift.json.actions[0].tone, "warn");
+  assert.match(gift.json.actions[0].text, /knowledge gap/);
+  const owner = await call("POST", "/admin/chat", { message: "we're closed Dec 24 to 26" });
+  assert.equal(owner.json.actions[0].icon, "🗓️");
+  assert.match(owner.json.actions[0].text, /^Closed Dec 24–Dec 26/);
+  const plain = await call("POST", "/admin/simulate", { message: "Thanks!" });
+  assert.deepEqual(plain.json.actions, []);
+});

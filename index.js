@@ -20,6 +20,7 @@ const gapsLib = require("./gaps");
 const interactive = require("./interactive");
 const ctx = require("./context");
 const { basicAuth } = require("./auth");
+const { summarizeActions } = require("./action-summary");
 const demoSeed = require("./demo/seed");
 const demoSandbox = require("./demo/sandbox");
 const demoBrain = require("./demo/brain");
@@ -933,7 +934,7 @@ app.post("/admin/simulate", async (req, res) => {
       const esc1 = result.actions.find((a) => a.name === "escalate_to_human");
       if (esc1) saveEscalations(esc.recordEscalation(loadEscalations(), { phone: PREVIEW_PHONE, reason: esc1.args?.reason, message, id: makeId() }).list);
     }
-    res.json({ reply: cleanReply, escalated, bookings, interactive: interactiveFromActions(result.actions, cleanReply) });
+    res.json({ reply: cleanReply, escalated, bookings, interactive: interactiveFromActions(result.actions, cleanReply), actions: summarizeActions(result.actions) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1069,7 +1070,7 @@ app.post("/admin/chat", async (req, res) => {
       saveBossInstructions();
     }
 
-    res.json({ reply, instructionSaved: isInstruction, kbAdded });
+    res.json({ reply, instructionSaved: isInstruction, kbAdded, actions: summarizeActions(result.actions) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

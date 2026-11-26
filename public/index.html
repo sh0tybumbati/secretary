@@ -1368,6 +1368,17 @@
     .cal-month, .cal-week, .cal-day { min-width: 620px; }   /* the month grid needs its width — scroll it instead of the whole page */
   }
   @media (max-height: 640px) { #help-switch { display: none; } }
+
+  /* ── "What Hisho did" chips ── */
+  .action-chips { display: flex; flex-wrap: wrap; gap: 5px; max-width: 78%; margin: 0 0 5px 2px; }
+  .act-chip { font-family: var(--mono); font-size: 10.5px; line-height: 1.5; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text-muted); cursor: default; animation: chipIn .25s ease both; }
+  .act-chip.ok   { color: var(--green);  border-color: rgba(16,185,129,.35); background: var(--green-glow); }
+  .act-chip.warn { color: var(--orange); border-color: rgba(245,158,11,.4);  background: var(--orange-glow); }
+  .act-chip.err  { color: var(--red);    border-color: rgba(239,68,68,.4);   background: rgba(239,68,68,.1); }
+  .act-chip.info { color: var(--accent); border-color: var(--accent-glow);   background: var(--accent-dim); }
+  .act-chip:nth-child(2) { animation-delay: .06s; } .act-chip:nth-child(3) { animation-delay: .12s; } .act-chip:nth-child(n+4) { animation-delay: .18s; }
+  @keyframes chipIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .act-chip { animation: none; } }
 </style>
 </head>
 <body>
@@ -2313,7 +2324,7 @@ refreshLog();
 const chatEl = document.getElementById('chat-messages');
 let chatStarted = false;
 
-function addBubble(text, role, showInstructionPill, showKbPill) {
+function addBubble(text, role, showInstructionPill, showKbPill, actions) {
   if (!chatStarted) {
     chatEl.innerHTML = '';
     chatStarted = true;
@@ -2323,6 +2334,8 @@ function addBubble(text, role, showInstructionPill, showKbPill) {
   const bubble = document.createElement('div');
   bubble.className = `bubble ${role}`;
   bubble.textContent = text;
+  const chips = role === 'bot' ? actionChips(actions) : null;
+  if (chips) wrap.appendChild(chips);
   wrap.appendChild(bubble);
   if (showInstructionPill) {
     const pill = document.createElement('span');
@@ -2399,7 +2412,7 @@ async function sendMessage() {
     if (data.error) {
       addBubble('Error: ' + data.error, 'bot');
     } else {
-      addBubble(data.reply, 'bot', data.instructionSaved, data.kbAdded);
+      addBubble(data.reply, 'bot', data.instructionSaved, data.kbAdded, data.actions);
       if (data.instructionSaved) {
         loadInstructions();
         toast('Instruction saved — now active in customer chats');
@@ -3052,7 +3065,23 @@ function escAttr(str) {
 const previewEl = document.getElementById('preview-messages');
 let previewStarted = false;
 
-function addPreviewBubble(text, role, escalated) {
+
+// Chips showing what the AI actually did this turn (checked availability, booked, escalated…).
+function actionChips(actions) {
+  if (!actions || !actions.length) return null;
+  const row = document.createElement('div');
+  row.className = 'action-chips';
+  actions.forEach(a => {
+    const c = document.createElement('span');
+    c.className = 'act-chip ' + a.tone;
+    c.title = a.detail || '';
+    c.textContent = a.icon + ' ' + a.text;
+    row.appendChild(c);
+  });
+  return row;
+}
+
+function addPreviewBubble(text, role, escalated, actions) {
   if (!previewStarted) { previewEl.innerHTML = ''; previewStarted = true; }
   const wrap = document.createElement('div');
   wrap.className = `bubble-wrap ${role === 'customer' ? 'user' : 'bot'}`;
@@ -3060,8 +3089,10 @@ function addPreviewBubble(text, role, escalated) {
   bubble.className = `bubble ${role === 'customer' ? 'user' : 'bot'}`;
   if (role === 'customer') bubble.style.background = 'var(--green)';
   bubble.textContent = text;
+  const chips = role === 'bot' ? actionChips(actions) : null;
+  if (chips) wrap.appendChild(chips);          // what it did comes first, then what it said
   wrap.appendChild(bubble);
-  if (escalated) {
+  if (escalated && !chips) {                     // the chips already say so when they're present
     const pill = document.createElement('span');
     pill.className = 'saved-pill';
     pill.style.cssText = 'background:var(--orange-glow);border-color:var(--orange);color:var(--orange)';
@@ -3136,7 +3167,7 @@ async function sendPreviewMessage() {
     if (data.error) {
       addPreviewBubble('Error: ' + data.error, 'bot');
     } else {
-      addPreviewBubble(data.reply, 'bot', data.escalated);
+      addPreviewBubble(data.reply, 'bot', data.escalated, data.actions);
       if (data.interactive) renderPreviewOptions(data.interactive);
       (data.bookings || []).forEach(b => {
         const card = document.createElement('div');
