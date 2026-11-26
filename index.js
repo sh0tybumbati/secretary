@@ -23,6 +23,7 @@ const { basicAuth } = require("./auth");
 const { summarizeActions } = require("./action-summary");
 const setup = require("./setup");
 const { searchEntities } = require("./search");
+const takeover = require("./takeover");
 const demoSeed = require("./demo/seed");
 const demoSandbox = require("./demo/sandbox");
 const demoBrain = require("./demo/brain");
@@ -299,6 +300,16 @@ function getSchedule() {
   return schedule.defaultSchedule(process.env.BUSINESS_HOURS || "Monday-Saturday, 9AM-6PM");
 }
 function saveSchedule(sch) { db.setKV("schedule", JSON.stringify(sch, null, 2)); }
+
+// ── Human takeover storage ────────────────────────────────────────────────────
+function loadTakeovers() {
+  try { return JSON.parse(db.getKV("takeovers") || "[]"); } catch (_) { return []; }
+}
+function saveTakeovers(list) { db.setKV("takeovers", JSON.stringify(list, null, 2)); }
+const takeoverHours = () => takeover.hoursSetting(process.env.TAKEOVER_AUTO_RESUME_HOURS);
+const activeTakeover = (phone) => takeover.find(loadTakeovers(), phone, Date.now(), takeoverHours());
+// The owner just wrote to this customer: keep the takeover alive.
+const touchTakeover = (phone) => { if (activeTakeover(phone)) saveTakeovers(takeover.touch(loadTakeovers(), phone)); };
 
 // ── Escalation inbox storage ──────────────────────────────────────────────────
 function loadEscalations() {
@@ -909,6 +920,16 @@ app.post("/admin/simulate", async (req, res) => {
   const { message } = req.body;
   if (!message?.trim()) return res.status(400).json({ error: "message required" });
   if (!db.getKV("setup-tested")) db.setKV("setup-tested", "1");   // ticks the "try it as a customer" setup step
+  const heldPreview = activeTakeover(PREVIEW_PHONE);
+  if (heldPreview) {
+    // Same as the real thing: Hisho stays quiet and the owner sees it in Needs you.
+    if (DEMO) {
+      appendChatLog(PREVIEW_PHONE, "user", message);
+      saveEscalations(esc.recordEscalation(loadEscalations(), { phone: PREVIEW_PHONE, reason: "Wrote while you've taken over", message, id: makeId() }).list);
+    }
+    logActivity({ type: "message", phone: "preview", incomingText: message, reply: "", escalated: false, held: true });
+    return res.json({ held: true, reply: "", escalated: false, bookings: [], actions: [], takeover: { resumesAt: heldPreview.resumesAt } });
+  }
 
   const session = getSession(PREVIEW_PHONE);
   session.history.push({ role: "user", content: message });
@@ -958,6 +979,7 @@ app.post("/admin/reply", async (req, res) => {
     session.history.push({ role: "assistant", content: message });
     appendChatLog(to, "assistant", message, { by: "owner" });
     logActivity({ type: "owner-reply", phone: to, reply: message });
+    touchTakeover(to);
     saveEscalations(esc.markHandledByPhone(loadEscalations(), to));
     res.json({ ok: true });
   } catch (err) {
@@ -1157,6 +1179,32 @@ app.put("/admin/schedule", (req, res) => {
   res.json(scheduleView(v.schedule));
 });
 
+// Owner messages sent to the Test Customer (so a takeover can be tried end to end without WhatsApp).
+app.get("/admin/preview/owner-messages", (req, res) => {
+  const after = Date.parse(req.query.after || "") || 0;
+  res.json({
+    messages: (CL()[PREVIEW_PHONE] || []).filter((m) => m.by === "owner" && Date.parse(m.ts) > after).map((m) => ({ content: m.content, ts: m.ts })),
+    takeover: activeTakeover(PREVIEW_PHONE),
+  });
+});
+
+// ── Human takeover API ────────────────────────────────────────────────────────
+app.get("/admin/takeovers", (req, res) => {
+  const hours = takeoverHours();
+  const live = takeover.prune(loadTakeovers(), Date.now(), hours);
+  res.json({ autoResumeHours: hours, takeovers: live.map((t) => takeover.find(live, t.phone, Date.now(), hours)).filter(Boolean) });
+});
+
+app.post("/admin/takeover", (req, res) => {
+  const phone = String(req.body?.phone || "").trim().slice(0, 40);
+  if (!phone) return res.status(400).json({ error: "phone required" });
+  const list = takeover.prune(loadTakeovers(), Date.now(), takeoverHours());
+  const on = req.body?.active !== false;
+  saveTakeovers(on ? takeover.start(list, phone) : takeover.stop(list, phone));
+  logActivity({ type: on ? "takeover-start" : "takeover-stop", phone });
+  res.json({ ok: true, active: on, takeover: on ? activeTakeover(phone) : null });
+});
+
 // ── Escalation inbox API ──────────────────────────────────────────────────────
 function customerName(phone) {
   const a = loadAppointments().filter((x) => x.phone === phone && x.customerName)
@@ -1171,6 +1219,7 @@ app.get("/admin/escalations", (req, res) => {
     items: list.map((e) => ({
       ...e,
       name: e.phone === PREVIEW_PHONE ? "You (Test Customer)" : customerName(e.phone),
+      takeover: activeTakeover(e.phone),
       thread: (CL()[e.phone] || []).filter((m) => m.content && m.content.trim()).slice(-6).map((m) => ({ role: m.role, content: m.content, ts: m.ts })),
     })),
   });
@@ -1200,6 +1249,7 @@ app.post("/admin/escalations/:id/reply", async (req, res) => {
     getSession(item.phone).history.push({ role: "assistant", content: message });
     appendChatLog(item.phone, "assistant", message, { by: "owner" });
     logActivity({ type: "owner-reply", phone: item.phone, reply: message });
+    touchTakeover(item.phone);
     // Replying resolves the item unless the owner asked to keep it open.
     if (req.body.markHandled !== false) saveEscalations(esc.markHandled(loadEscalations(), item.id, "owner-reply"));
     res.json({ ok: true });
@@ -1349,6 +1399,7 @@ app.get("/admin/settings", (req, res) => {
     REMINDER_24H: process.env.REMINDER_24H ?? "true",
     REMINDER_1H: process.env.REMINDER_1H ?? "true",
     INTERACTIVE_MESSAGES: process.env.INTERACTIVE_MESSAGES ?? "true",
+    TAKEOVER_AUTO_RESUME_HOURS: process.env.TAKEOVER_AUTO_RESUME_HOURS || "12",
     DIGEST_ENABLED: process.env.DIGEST_ENABLED ?? "false",
     DIGEST_TIME: process.env.DIGEST_TIME || "08:00",
     REMINDER_REPLIES: process.env.REMINDER_REPLIES ?? "true",
@@ -1467,6 +1518,17 @@ app.post("/webhook", async (req, res) => {
       logActivity({ type: "feedback-received", phone: from, rating });
       const thanks = `Thank you for the ${rating}⭐ rating! We really appreciate your feedback.`;
       try { await sendWhatsApp(from, thanks); appendChatLog(from, "assistant", thanks); } catch (_) {}
+      return;
+    }
+
+    // Human takeover: the owner is handling this customer, so Hisho stays silent. The message
+    // is kept and put in front of the owner (inbox + badge) instead of going to the AI.
+    const held = activeTakeover(from);
+    if (held) {
+      const rec = esc.recordEscalation(loadEscalations(), { phone: from, reason: "Wrote while you've taken over", message: incomingText, id: makeId() });
+      saveEscalations(rec.list);
+      logActivity({ type: "message", phone: from, incomingText, reply: "", escalated: true, held: true });
+      if (rec.created) { try { await notifyEscalation(from, incomingText); } catch (_) {} }   // one alert per waiting item, not per message
       return;
     }
 

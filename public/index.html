@@ -1441,6 +1441,14 @@
     .palette-foot { display: none; }
   }
   @media (prefers-reduced-motion: reduce) { .palette-card { animation: none; } }
+
+  /* ── Human takeover ── */
+  .inbox-takeover { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 2px; padding: 8px 12px; border-radius: 9px; background: var(--orange-glow); border: 1px solid rgba(245,158,11,.4); font-size: 12.5px; }
+  .inbox-takeover span { flex: 1; min-width: 200px; }
+  .btn-csv.takeover-btn.on, .inbox-takeover .btn-csv { border-color: var(--orange); color: var(--orange); }
+  .preview-note { align-self: center; max-width: 80%; text-align: center; font-size: 12px; color: var(--orange); background: var(--orange-glow); border: 1px solid rgba(245,158,11,.35); border-radius: 10px; padding: 8px 14px; margin: 6px auto; }
+  .owner-tag { font-family: var(--mono); font-size: 10px; color: var(--accent); margin: 0 0 3px 4px; }
+  .bubble.bot.owner { border: 1px solid var(--accent-glow); background: var(--accent-dim); }
 </style>
 </head>
 <body>
@@ -1721,6 +1729,11 @@
               <label>Slot length (minutes)</label>
               <input type="number" id="s-SLOT_MINUTES" min="5" step="5" placeholder="30" data-help="How long each appointment slot is, in minutes. The bot offers open times on this spacing (e.g. 30 = 9:00, 9:30, 10:00…).">
               <div class="field-hint">Availability slot length</div>
+            </div>
+            <div class="field">
+              <label>Takeover auto-resume (hours)</label>
+              <input type="number" id="s-TAKEOVER_AUTO_RESUME_HOURS" min="1" max="336" step="1" placeholder="12" data-help="When you take over a conversation Hisho goes quiet for that customer. If you stop replying for this many hours it resumes by itself, so nobody is left waiting in silence.">
+              <div class="field-hint">Hisho resumes if you go quiet this long</div>
             </div>
           </div>
         </div>
@@ -2046,6 +2059,7 @@ Please cancel at least 24 hours in advance." style="background:var(--void);borde
         </div>
         <span class="balance-chip" id="detail-balance-chip" style="margin-left:4px">—</span>
         <div class="detail-actions">
+          <button class="btn-csv takeover-btn" id="detail-takeover-btn" onclick="toggleAccountTakeover()" title="Pause Hisho for this customer so you can talk to them yourself">⏸ Take over</button>
           <button class="btn-mark-paid" onclick="markPaidFull()">Mark Paid</button>
           <button class="btn-add-payment" onclick="showPaymentForm()">+ Add Payment</button>
         </div>
@@ -2382,7 +2396,8 @@ async function refreshLog() {
           ${e.escalated ? `<button class="btn-reply-toggle" onclick="toggleReply('log-${i}','${escAttr(e.phone)}')">Reply</button>` : ''}
         </div>
         <div class="log-line customer"><span class="log-emoji">👤</span><span>${escHtml(e.incomingText)}</span></div>
-        <div class="log-line bot"><span class="log-emoji">🤖</span><span>${escHtml(e.reply)}</span></div>
+        ${e.held ? '<div class="log-line bot"><span class="log-emoji">🤚</span><span style="color:var(--orange)">Held for you — Hisho is paused for this customer</span></div>'
+                 : `<div class="log-line bot"><span class="log-emoji">🤖</span><span>${escHtml(e.reply)}</span></div>`}
         ${e.escalated ? `
         <div class="reply-form" id="reply-form-log-${i}" style="display:none">
           <textarea class="reply-textarea" placeholder="Type your reply to the customer…" id="reply-text-log-${i}"></textarea>
@@ -2563,7 +2578,7 @@ async function loadSettings() {
     const statusEl = document.getElementById('status-text');
     if (statusEl) statusEl.textContent = (s.WHATSAPP_TOKEN && s.WHATSAPP_PHONE_ID) ? 'live' : 'running · local';
     ['BUSINESS_NAME','SERVICES','BUSINESS_HOURS','WHATSAPP_TOKEN',
-     'WHATSAPP_PHONE_ID','VERIFY_TOKEN','OWNER_PHONE','LM_STUDIO_URL','PORT','SLOT_MINUTES','REMINDER_TEMPLATE_24H','REMINDER_TEMPLATE_1H','DIGEST_TIME'].forEach(k => {
+     'WHATSAPP_PHONE_ID','VERIFY_TOKEN','OWNER_PHONE','LM_STUDIO_URL','PORT','SLOT_MINUTES','TAKEOVER_AUTO_RESUME_HOURS','REMINDER_TEMPLATE_24H','REMINDER_TEMPLATE_1H','DIGEST_TIME'].forEach(k => {
       const el = document.getElementById('s-' + k);
       if (el) el.value = s[k] || '';
     });
@@ -2698,7 +2713,7 @@ async function saveSettings() {
   const keys = ['BUSINESS_NAME','SERVICES','BUSINESS_HOURS','WHATSAPP_TOKEN',
                  'WHATSAPP_PHONE_ID','VERIFY_TOKEN','OWNER_PHONE','LM_STUDIO_URL',
                  'LLM_PROVIDER','LLM_API_KEY','PORT','PREFERRED_LANGUAGE','SLOT_MINUTES',
-                 'REMINDER_TEMPLATE_24H','REMINDER_TEMPLATE_1H','DIGEST_TIME'];
+                 'TAKEOVER_AUTO_RESUME_HOURS','REMINDER_TEMPLATE_24H','REMINDER_TEMPLATE_1H','DIGEST_TIME'];
   const settings = {};
   keys.forEach(k => {
     const el = document.getElementById('s-' + k);
@@ -2913,7 +2928,7 @@ async function refreshInbox(force) {
     const view = document.getElementById('view-inbox');
     if (!view.classList.contains('active')) return;
     // Don't wipe a half-typed reply: only re-render when something changed and the owner isn't typing.
-    const sig = JSON.stringify(d.items.map(e => [e.id, e.status, e.count, e.lastAt])) + inboxFilter;
+    const sig = JSON.stringify(d.items.map(e => [e.id, e.status, e.count, e.lastAt, !!e.takeover])) + inboxFilter;
     const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('#inbox-list');
     if (!force && (sig === inboxSig || typing)) return;
     inboxSig = sig;
@@ -2941,6 +2956,8 @@ function renderInbox() {
         ${e.count > 1 ? `<span class="inbox-phone">· ${e.count} messages</span>` : ''}
         <span class="inbox-age">${open ? 'waiting ' + ago(e.createdAt) : 'handled ' + ago(e.handledAt)}</span>
       </div>
+      ${open && e.takeover ? `<div class="inbox-takeover">🤚 <span><b>You've taken over.</b> Hisho is paused for this customer — their messages wait here for you. Resumes by itself ${inFuture(e.takeover.resumesAt)} if you go quiet.</span>
+        <button class="btn-csv" onclick="setTakeover('${escAttr(e.phone)}', false)">▶ Hand back to Hisho</button></div>` : ''}
       <div class="inbox-reason"><b>Why:</b> ${escHtml(e.reason)}</div>
       <div class="inbox-thread">${thread}</div>
       ${open ? `
@@ -2951,6 +2968,7 @@ function renderInbox() {
       <div class="inbox-actions">
         <label><input type="checkbox" id="ih-${e.id}" checked> mark handled when sent</label>
         <button class="btn-csv" onclick="handleEscalation('${e.id}')">✓ Mark handled</button>
+        ${e.takeover ? '' : `<button class="btn-csv" title="Pause Hisho for this customer so you can talk to them yourself" onclick="setTakeover('${escAttr(e.phone)}', true)">⏸ Take over</button>`}
       </div>` : `<div class="inbox-actions"><button class="btn-csv" onclick="reopenEscalation('${e.id}')">↺ Reopen</button></div>`}
     </div>`;
   }).join('');
@@ -3368,6 +3386,68 @@ function closePalette() {
   });
 })();
 
+
+// ── Human takeover ──────────────────────────────────────────────────────────
+function inFuture(iso) {
+  const m = Math.max(0, Math.round((Date.parse(iso) - Date.now()) / 60000));
+  if (m < 60) return `in ${m} min`;
+  return m < 1440 ? `in about ${Math.round(m / 60)}h` : `in ${Math.round(m / 1440)}d`;
+}
+
+async function setTakeover(phone, active) {
+  try {
+    const r = await fetch('/admin/takeover', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone, active }) });
+    if (!r.ok) throw new Error((await r.json()).error || 'failed');
+    toast(active ? "You've taken over — Hisho is paused for this customer" : 'Handed back to Hisho');
+    refreshInbox(true);
+    if (currentAccountPhone === phone) refreshAccountTakeover();
+  } catch (e) { toast('Failed: ' + e.message, true); }
+}
+
+async function refreshAccountTakeover() {
+  const btn = document.getElementById('detail-takeover-btn');
+  if (!btn || !currentAccountPhone) return;
+  try {
+    const d = await fetch('/admin/takeovers').then(r => r.json());
+    const on = d.takeovers.some(t => t.phone === currentAccountPhone);
+    btn.dataset.on = on ? '1' : '';
+    btn.textContent = on ? '▶ Hand back to Hisho' : '⏸ Take over';
+    btn.classList.toggle('on', on);
+  } catch (e) {}
+}
+function toggleAccountTakeover() {
+  const btn = document.getElementById('detail-takeover-btn');
+  setTakeover(currentAccountPhone, !btn.dataset.on).then(refreshAccountTakeover);
+}
+
+// Test Customer: show the owner's replies (sent from Needs you) as they arrive.
+let previewLastOwnerTs = new Date().toISOString();
+function addPreviewNote(text, cls) {
+  if (!previewStarted) { previewEl.innerHTML = ''; previewStarted = true; }
+  const n = document.createElement('div');
+  n.className = 'preview-note ' + (cls || '');
+  n.textContent = text;
+  previewEl.appendChild(n);
+  previewEl.scrollTop = previewEl.scrollHeight;
+}
+async function pollOwnerMessages() {
+  if (!document.getElementById('view-preview').classList.contains('active')) return;
+  try {
+    const d = await fetch('/admin/preview/owner-messages?after=' + encodeURIComponent(previewLastOwnerTs)).then(r => r.json());
+    d.messages.forEach(m => {
+      previewLastOwnerTs = m.ts;
+      if (!previewStarted) { previewEl.innerHTML = ''; previewStarted = true; }
+      const wrap = document.createElement('div');
+      wrap.className = 'bubble-wrap bot';
+      wrap.innerHTML = `<div class="owner-tag">👤 You (as the owner)</div><div class="bubble bot owner"></div>`;
+      wrap.querySelector('.bubble').textContent = m.content;
+      previewEl.appendChild(wrap);
+      previewEl.scrollTop = previewEl.scrollHeight;
+    });
+  } catch (e) {}
+}
+setInterval(pollOwnerMessages, 2500);
+
 function escHtml(str) {
   return String(str)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -3483,8 +3563,9 @@ async function sendPreviewMessage() {
     if (data.error) {
       addPreviewBubble('Error: ' + data.error, 'bot');
     } else {
-      addPreviewBubble(data.reply, 'bot', data.escalated, data.actions);
-      if (data.interactive) renderPreviewOptions(data.interactive);
+      if (data.held) addPreviewNote("🤚 You've taken over this customer — Hisho stays quiet. Answer from Needs you; hand back when you're done.", 'held');
+      else addPreviewBubble(data.reply, 'bot', data.escalated, data.actions);
+      if (data.interactive && !data.held) renderPreviewOptions(data.interactive);
       (data.bookings || []).forEach(b => {
         const card = document.createElement('div');
         card.className = 'booking-confirm-card';
@@ -3766,6 +3847,7 @@ async function loadCustomerDetail(phone) {
     const data = await fetch('/admin/accounts/' + encodeURIComponent(phone)).then(r => r.json());
     document.getElementById('detail-name').textContent = data.name || phone;
     document.getElementById('detail-phone').textContent = phone;
+    refreshAccountTakeover();
 
     const bal = data.summary?.balance || 0;
     const chip = document.getElementById('detail-balance-chip');

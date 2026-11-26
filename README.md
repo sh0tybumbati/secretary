@@ -96,6 +96,16 @@ When the bot can't answer a factual question it escalates, and the question land
   "💡 You already answered this" — one click drafts a clean KB entry from your reply (AI-tidied when a model is available) for you to edit and save.
 - Ask Boss Chat "what couldn't you answer this week?" or "add the parking answer" — it can list and resolve gaps for you.
 
+## Taking over a conversation
+
+Want to handle a customer yourself? Press **⏸ Take over** on their card in **Needs you** (or on their page in **Accounts**).
+Hisho stays silent for that customer: their messages are kept and put at the top of your inbox, and you get one WhatsApp alert per
+waiting item (not one per message). Reply from the inbox, then **▶ Hand back to Hisho** when you're done.
+
+- **Nobody is left in silence:** if you stop replying, Hisho resumes by itself after the *Takeover auto-resume* window (Settings, default 12 hours). Every reply you send resets that timer.
+- Reminder buttons and star ratings keep working during a takeover — only the AI's chatting is paused.
+- The **Test Customer** honours takeovers too, and shows your replies as they arrive, so you can try the whole loop without WhatsApp.
+
 ## Command palette
 
 Press **Ctrl/⌘ K** (or just **/**, or tap the 🔍 button in the sidebar) to search and jump anywhere:

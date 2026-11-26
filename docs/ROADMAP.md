@@ -25,6 +25,6 @@ Suggestions agreed to be implemented. Tick items off as they ship.
 - [x] First-run setup checklist *(ideas: a "go live" step that sends a test WhatsApp message to your phone, one-click sample data for a trial run)*
 - [x] Command palette (Ctrl/Cmd+K) *(ideas: more actions like "mark escalation handled", natural-language commands routed through Boss Chat, search chat history)*
 - [x] Show tool-call chips in the test chat *(also in Boss Chat; ideas: click a chip to open the booking / bento / gap it refers to)*
-- [ ] Per-conversation human-takeover toggle + typing indicator
+- [x] Per-conversation human-takeover toggle *(auto-resumes if you go quiet; the WhatsApp "typing…" indicator is still open — it needs verifying against Meta's current API before building)*
 - [ ] Drag-to-reschedule in the calendar (notifies customer)
 - [ ] Light theme *(mobile layout done: icon-rail sidebar, single-column settings, wrapping calendar toolbar — still to polish: calendar week/day views and the accounts table on phones)*

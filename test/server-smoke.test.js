@@ -142,3 +142,43 @@ test("command-palette search finds customers, bookings, gaps and bentos; empty q
   assert.deepEqual((await call("GET", "/admin/search?q=")).json.results, []);
   assert.deepEqual((await call("GET", "/admin/search?q=qqqqqqqq")).json.results, []);
 });
+
+test("human takeover: Test Customer goes quiet, lands in Needs you, owner reply is relayed, hand-back restores the bot", async () => {
+  await call("POST", "/demo/reset");
+  assert.equal((await call("GET", "/admin/takeovers")).json.takeovers.length, 0);
+  assert.equal((await call("POST", "/admin/takeover", {})).status, 400);
+
+  const on = await call("POST", "/admin/takeover", { phone: "__preview__", active: true });
+  assert.equal(on.status, 200);
+  assert.ok(on.json.takeover.resumesAt);
+  assert.equal((await call("GET", "/admin/takeovers")).json.takeovers[0].phone, "__preview__");
+
+  const held = await call("POST", "/admin/simulate", { message: "Hello? Anyone there?" });
+  assert.equal(held.json.held, true);
+  assert.equal(held.json.reply, "");
+  assert.deepEqual(held.json.actions, []);
+
+  const inbox = (await call("GET", "/admin/escalations")).json;
+  const item = inbox.items.find((e) => e.phone === "__preview__" && e.status === "open");
+  assert.ok(item, "held message is waiting in Needs you");
+  assert.equal(item.name, "You (Test Customer)");
+  assert.ok(item.takeover && item.takeover.resumesAt);
+  assert.match(item.reason, /taken over/);
+
+  const before = new Date(Date.now() - 1000).toISOString();
+  assert.equal((await call("POST", `/admin/escalations/${item.id}/reply`, { message: "Hi, it's the owner — one sec!" })).status, 200);
+  const relayed = (await call("GET", "/admin/preview/owner-messages?after=" + encodeURIComponent(before))).json;
+  assert.deepEqual(relayed.messages.map((m) => m.content), ["Hi, it's the owner — one sec!"]);
+  assert.ok(relayed.takeover, "replying keeps the takeover alive");
+
+  const off = await call("POST", "/admin/takeover", { phone: "__preview__", active: false });
+  assert.equal(off.json.takeover, null);
+  const back = await call("POST", "/admin/simulate", { message: "Hi!" });
+  assert.equal(back.json.held, undefined);
+  assert.equal(back.json.interactive.type, "buttons", "Hisho is back");
+});
+
+test("takeover auto-resume hours is a setting the dashboard can read", async () => {
+  assert.equal((await call("GET", "/admin/settings")).json.TAKEOVER_AUTO_RESUME_HOURS, "12");
+  assert.equal((await call("GET", "/admin/takeovers")).json.autoResumeHours, 12);
+});
