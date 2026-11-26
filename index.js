@@ -26,6 +26,7 @@ const { searchEntities } = require("./search");
 const takeover = require("./takeover");
 const moveLib = require("./move");
 const backupLib = require("./backup");
+const safety = require("./safety");
 const demoSeed = require("./demo/seed");
 const demoSandbox = require("./demo/sandbox");
 const demoBrain = require("./demo/brain");
@@ -303,6 +304,14 @@ function getSchedule() {
   return schedule.defaultSchedule(process.env.BUSINESS_HOURS || "Monday-Saturday, 9AM-6PM");
 }
 function saveSchedule(sch) { db.setKV("schedule", JSON.stringify(sch, null, 2)); }
+
+// ── Safety rails: block list + inbound guard ──────────────────────────────────
+const guard = safety.createGuard();
+const safetyCfg = () => safety.configFrom(process.env);
+function loadBlocked() { try { return JSON.parse(db.getKV("blocked") || "[]"); } catch (_) { return []; } }
+function saveBlocked(list) { db.setKV("blocked", JSON.stringify(list, null, 2)); }
+const isBlocked = (phone) => loadBlocked().some((b) => b.phone === phone);
+const capNoticeSent = new Map();   // phone -> day we already told them the team is busy
 
 // ── Human takeover storage ────────────────────────────────────────────────────
 function loadTakeovers() {
@@ -1379,6 +1388,32 @@ app.get("/admin/preview/owner-messages", (req, res) => {
   });
 });
 
+// ── Safety API ────────────────────────────────────────────────────────────────
+app.get("/admin/safety", (req, res) => {
+  const cfg = safetyCfg();
+  res.json({ config: { ...cfg, windowMin: Math.round(cfg.windowMs / 60000) }, stats: guard.stats(), blocked: loadBlocked() });
+});
+
+app.post("/admin/block", (req, res) => {
+  const phone = String(req.body?.phone || "").trim().slice(0, 40);
+  if (!phone || phone === PREVIEW_PHONE) return res.status(400).json({ error: "a phone number is required" });
+  const list = loadBlocked().filter((b) => b.phone !== phone);
+  list.push({ phone, at: new Date().toISOString(), reason: String(req.body?.reason || "").slice(0, 120), name: customerName(phone) || "" });
+  saveBlocked(list);
+  saveEscalations(esc.markHandledByPhone(loadEscalations(), phone, "blocked"));     // nothing left waiting from someone you've blocked
+  saveTakeovers(takeover.stop(loadTakeovers(), phone));
+  logActivity({ type: "blocked", phone });
+  res.json({ ok: true, blocked: list });
+});
+
+app.delete("/admin/block/:phone", (req, res) => {
+  const list = loadBlocked();
+  const next = list.filter((b) => b.phone !== req.params.phone);
+  if (next.length === list.length) return res.status(404).json({ error: "not found" });
+  saveBlocked(next);
+  res.json({ ok: true, blocked: next });
+});
+
 // ── Human takeover API ────────────────────────────────────────────────────────
 app.get("/admin/takeovers", (req, res) => {
   const hours = takeoverHours();
@@ -1591,6 +1626,11 @@ app.get("/admin/settings", (req, res) => {
     REMINDER_1H: process.env.REMINDER_1H ?? "true",
     INTERACTIVE_MESSAGES: process.env.INTERACTIVE_MESSAGES ?? "true",
     TAKEOVER_AUTO_RESUME_HOURS: process.env.TAKEOVER_AUTO_RESUME_HOURS || "12",
+    SAFETY_ENABLED: process.env.SAFETY_ENABLED ?? "true",
+    SAFETY_RATE_MAX: process.env.SAFETY_RATE_MAX || String(safety.DEFAULTS.maxMessages),
+    SAFETY_RATE_WINDOW_MIN: process.env.SAFETY_RATE_WINDOW_MIN || String(safety.DEFAULTS.windowMs / 60000),
+    SAFETY_MAX_CHARS: process.env.SAFETY_MAX_CHARS || String(safety.DEFAULTS.maxChars),
+    SAFETY_DAILY_CAP: process.env.SAFETY_DAILY_CAP ?? String(safety.DEFAULTS.dailyCap),
     BACKUP_AUTO: process.env.BACKUP_AUTO ?? "true",
     BACKUP_KEEP: process.env.BACKUP_KEEP || "14",
     DIGEST_ENABLED: process.env.DIGEST_ENABLED ?? "false",
@@ -1648,6 +1688,10 @@ app.post("/webhook", async (req, res) => {
     if (reminderAction?.kind === "resched") {
       const a = loadAppointments().find((x) => x.id === reminderAction.apptId && x.phone === from);
       incomingText = a ? `I need to reschedule my ${a.service || "appointment"} on ${a.date} at ${a.time}.` : "I need to reschedule my appointment.";
+    }
+    if (isBlocked(from)) {                          // on the owner's block list: no log, no reply, no AI
+      guard.check(from, "", Date.now(), safetyCfg(), { blocked: true });
+      return;
     }
     console.log(`📨 [${from}]: ${incomingText}`);
 
@@ -1723,6 +1767,31 @@ app.post("/webhook", async (req, res) => {
       logActivity({ type: "message", phone: from, incomingText, reply: "", escalated: true, held: true });
       if (rec.created) { try { await notifyEscalation(from, incomingText); } catch (_) {} }   // one alert per waiting item, not per message
       return;
+    }
+
+    // Safety rails: floods, repetition and the day's AI budget are stopped before the AI is called.
+    const verdict = guard.check(from, incomingText, Date.now(), safetyCfg());
+    if (verdict.action === "drop") { logActivity({ type: "message-dropped", phone: from }); return; }
+    if (verdict.action === "throttle" || verdict.action === "capped") {
+      const notice = verdict.action === "throttle"
+        ? "You're sending messages very quickly, so I'm pausing my replies for a few minutes. A team member can still read what you've sent."
+        : "We're very busy right now. I've passed your message to the team and they'll get back to you.";
+      const today = safety.dayKey(Date.now());
+      const tell = verdict.action === "throttle" || capNoticeSent.get(from) !== today;
+      capNoticeSent.set(from, today);
+      const rec = esc.recordEscalation(loadEscalations(), { phone: from, reason: verdict.action === "throttle" ? `Rate limited — ${verdict.reason}` : `Held — ${verdict.reason}`, message: incomingText, id: makeId() });
+      saveEscalations(rec.list);
+      logActivity({ type: "message", phone: from, incomingText, reply: tell ? notice : "", escalated: true, throttled: true });
+      try {
+        if (tell) { appendChatLog(from, "assistant", notice); await sendWhatsApp(from, notice); }
+        if (verdict.notifyOwner || rec.created) await notifyEscalation(from, `${incomingText}\n(${verdict.reason})`);
+      } catch (_) {}
+      return;
+    }
+    if (verdict.action === "truncate") {
+      incomingText = verdict.text;
+      const last = session.history[session.history.length - 1];
+      if (last && last.role === "user") last.content = verdict.text;   // the history is what the AI reads; the chat log keeps the full text for you
     }
 
     // Out-of-hours auto-reply ("canned" mode): first message of each closure gets the

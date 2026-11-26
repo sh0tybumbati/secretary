@@ -1552,6 +1552,17 @@
   .rs-table th { text-align: left; font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); padding: 4px 6px; }
   .rs-table td { padding: 5px 6px; border-top: 1px solid var(--border); } .rs-table td.n { text-align: right; font-family: var(--mono); }
   .rs-table td.chg { color: var(--orange); }
+
+  /* ── Safety ── */
+  .sf-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 28px; align-items: start; }
+  @media (max-width: 900px) { .sf-grid { grid-template-columns: 1fr; } }
+  .sf-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; margin-bottom: 9px; }
+  .sf-row > span { white-space: nowrap; }
+  .sf-row input[type=number] { background: var(--raised); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; color: var(--text); font-size: 12px; }
+  .sf-blocked-row { display: flex; align-items: center; gap: 10px; background: var(--raised); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; margin-bottom: 5px; font-size: 12.5px; }
+  .sf-blocked-row .who { flex: 1; min-width: 0; } .sf-blocked-row small { display: block; color: var(--text-muted); font-family: var(--mono); font-size: 10.5px; }
+  .btn-block { border-color: rgba(239,68,68,.35) !important; color: var(--red) !important; }
+  .btn-block:hover { background: rgba(239,68,68,.1) !important; }
 </style>
 </head>
 <body>
@@ -1879,6 +1890,41 @@
               <div class="sch-hint" style="margin-top:10px;line-height:1.5">Tip: WhatsApp only delivers messages to you if you've messaged the business number in the last 24 hours (a Meta rule). Message it once a day, or use the Preview here.</div>
             </div>
             <pre id="digest-preview" class="digest-preview">Press “Preview now” to see what today's digest would say.</pre>
+          </div>
+        </div>
+
+        <div class="settings-section full" id="safety-section">
+          <div class="section-label">Safety</div>
+          <div class="sf-grid">
+            <div>
+              <div style="background:var(--raised);border:1px solid var(--border);border-radius:8px;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+                <div>
+                  <div style="font-size:13px;font-weight:600;margin-bottom:3px">Protect against floods &amp; spam</div>
+                  <div style="font-family:var(--mono);font-size:10px;color:var(--text-muted)">Limits per customer and per day</div>
+                </div>
+                <label class="toggle-wrap">
+                  <input type="checkbox" id="s-SAFETY_ENABLED" data-help="Anyone with your WhatsApp number can message it, and each message can cost an AI reply. With this on, a customer who sends too many messages (or the same one over and over) is paused for a few minutes, very long messages are shortened, and a daily cap stops runaway costs. You're told about it in Needs you.">
+                  <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                </label>
+              </div>
+              <div class="sf-row"><span>Pause a customer after</span>
+                <input type="number" id="s-SAFETY_RATE_MAX" min="3" max="500" style="width:70px"><span>messages within</span>
+                <input type="number" id="s-SAFETY_RATE_WINDOW_MIN" min="1" max="120" style="width:64px"><span>min</span></div>
+              <div class="sf-row"><span>Shorten messages longer than</span>
+                <input type="number" id="s-SAFETY_MAX_CHARS" min="100" max="20000" step="100" style="width:84px"><span>characters</span></div>
+              <div class="sf-row"><span>Stop AI replies after</span>
+                <input type="number" id="s-SAFETY_DAILY_CAP" min="0" step="50" style="width:84px"><span>a day <span class="sch-hint">(0 = no limit)</span></span></div>
+              <div class="sch-hint" id="sf-stats" style="margin-top:10px">Loading…</div>
+            </div>
+            <div>
+              <div class="sch-sub">Blocked numbers</div>
+              <div class="sch-hint" style="margin-bottom:8px">Hisho ignores everything a blocked number sends: no reply, no AI call, no record.</div>
+              <div id="sf-blocked"></div>
+              <div class="sch-row" style="margin-top:6px">
+                <input type="text" id="sf-block-phone" placeholder="Phone number (with country code)" onkeydown="if(event.key==='Enter')addBlock()">
+                <button class="btn-csv" onclick="addBlock()">🚫 Block</button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -2494,7 +2540,7 @@ function switchView(name, btn) {
   document.getElementById('view-' + name).classList.add('active');
   if (btn) btn.classList.add('active');
   if (name === 'chat') loadInstructions();
-  if (name === 'settings') { loadModels(true); loadSchedule(); loadBackups(); }
+  if (name === 'settings') { loadModels(true); loadSchedule(); loadBackups(); loadSafety(); }
   if (name === 'kb') loadKBView();
   if (name === 'accounts') loadAccountsView();
   if (name === 'calendar') loadCalendarAppointments();
@@ -2543,11 +2589,11 @@ async function refreshLog() {
         <div class="log-meta">
           <span class="log-phone">${e.phone}</span>
           <span class="log-time">${time}</span>
-          ${e.escalated ? '<span class="log-badge">⚠ Escalate</span>' : ''}
+          ${e.throttled ? '<span class="log-badge">🛑 Limited</span>' : e.escalated ? '<span class="log-badge">⚠ Escalate</span>' : ''}
           ${e.escalated ? `<button class="btn-reply-toggle" onclick="toggleReply('log-${i}','${escAttr(e.phone)}')">Reply</button>` : ''}
         </div>
         <div class="log-line customer"><span class="log-emoji">👤</span><span>${escHtml(e.incomingText)}</span></div>
-        ${e.held ? '<div class="log-line bot"><span class="log-emoji">🤚</span><span style="color:var(--orange)">Held for you — Hisho is paused for this customer</span></div>'
+        ${e.throttled && !e.reply ? '<div class="log-line bot"><span class="log-emoji">🛑</span><span style="color:var(--orange)">Held — no AI reply (limit reached)</span></div>' : e.held ? '<div class="log-line bot"><span class="log-emoji">🤚</span><span style="color:var(--orange)">Held for you — Hisho is paused for this customer</span></div>'
                  : `<div class="log-line bot"><span class="log-emoji">🤖</span><span>${escHtml(e.reply)}</span></div>`}
         ${e.escalated ? `
         <div class="reply-form" id="reply-form-log-${i}" style="display:none">
@@ -2729,11 +2775,11 @@ async function loadSettings() {
     const statusEl = document.getElementById('status-text');
     if (statusEl) statusEl.textContent = (s.WHATSAPP_TOKEN && s.WHATSAPP_PHONE_ID) ? 'live' : 'running · local';
     ['BUSINESS_NAME','SERVICES','BUSINESS_HOURS','WHATSAPP_TOKEN',
-     'WHATSAPP_PHONE_ID','VERIFY_TOKEN','OWNER_PHONE','LM_STUDIO_URL','PORT','SLOT_MINUTES','TAKEOVER_AUTO_RESUME_HOURS','BACKUP_KEEP','REMINDER_TEMPLATE_24H','REMINDER_TEMPLATE_1H','DIGEST_TIME'].forEach(k => {
+     'WHATSAPP_PHONE_ID','VERIFY_TOKEN','OWNER_PHONE','LM_STUDIO_URL','PORT','SLOT_MINUTES','TAKEOVER_AUTO_RESUME_HOURS','BACKUP_KEEP','SAFETY_RATE_MAX','SAFETY_RATE_WINDOW_MIN','SAFETY_MAX_CHARS','SAFETY_DAILY_CAP','REMINDER_TEMPLATE_24H','REMINDER_TEMPLATE_1H','DIGEST_TIME'].forEach(k => {
       const el = document.getElementById('s-' + k);
       if (el) el.value = s[k] || '';
     });
-    ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','INTERACTIVE_MESSAGES','BACKUP_AUTO','DIGEST_ENABLED','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
+    ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','INTERACTIVE_MESSAGES','BACKUP_AUTO','SAFETY_ENABLED','DIGEST_ENABLED','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
       const el = document.getElementById('s-' + k);
       if (el) el.checked = s[k] === 'true';
     });
@@ -2864,13 +2910,13 @@ async function saveSettings() {
   const keys = ['BUSINESS_NAME','SERVICES','BUSINESS_HOURS','WHATSAPP_TOKEN',
                  'WHATSAPP_PHONE_ID','VERIFY_TOKEN','OWNER_PHONE','LM_STUDIO_URL',
                  'LLM_PROVIDER','LLM_API_KEY','PORT','PREFERRED_LANGUAGE','SLOT_MINUTES',
-                 'TAKEOVER_AUTO_RESUME_HOURS','BACKUP_KEEP','REMINDER_TEMPLATE_24H','REMINDER_TEMPLATE_1H','DIGEST_TIME'];
+                 'TAKEOVER_AUTO_RESUME_HOURS','BACKUP_KEEP','SAFETY_RATE_MAX','SAFETY_RATE_WINDOW_MIN','SAFETY_MAX_CHARS','SAFETY_DAILY_CAP','REMINDER_TEMPLATE_24H','REMINDER_TEMPLATE_1H','DIGEST_TIME'];
   const settings = {};
   keys.forEach(k => {
     const el = document.getElementById('s-' + k);
     if (el) settings[k] = el.value;
   });
-  ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','INTERACTIVE_MESSAGES','BACKUP_AUTO','DIGEST_ENABLED','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
+  ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','INTERACTIVE_MESSAGES','BACKUP_AUTO','SAFETY_ENABLED','DIGEST_ENABLED','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
     const el = document.getElementById('s-' + k);
     if (el) settings[k] = el.checked ? 'true' : 'false';
   });
@@ -3120,6 +3166,7 @@ function renderInbox() {
         <label><input type="checkbox" id="ih-${e.id}" checked> mark handled when sent</label>
         <button class="btn-csv" onclick="handleEscalation('${e.id}')">✓ Mark handled</button>
         ${e.takeover ? '' : `<button class="btn-csv" title="Pause Hisho for this customer so you can talk to them yourself" onclick="setTakeover('${escAttr(e.phone)}', true)">⏸ Take over</button>`}
+        ${e.phone === '__preview__' ? '' : `<button class="btn-csv btn-block" title="Ignore everything this number sends" onclick="blockNumber('${escAttr(e.phone)}', '${escAttr(e.name || '')}')">🚫 Block</button>`}
       </div>` : `<div class="inbox-actions"><button class="btn-csv" onclick="reopenEscalation('${e.id}')">↺ Reopen</button></div>`}
     </div>`;
   }).join('');
@@ -3400,6 +3447,7 @@ const PAL_ACTIONS = () => [
   { id: 'a:boss', title: 'Tell Boss Chat something', icon: '💬', kw: 'instruction rule assistant', run: () => goSetup('chat', '#chat-input') },
   { id: 'a:kb', title: 'Add to the knowledge base', icon: '📚', kw: 'fact answer faq teach', run: () => goSetup('kb', '#kb-content') },
   { id: 'a:digest', title: "Preview today's digest", icon: '☀️', kw: 'morning summary owner', run: () => { goSetup('settings', '#digest-preview'); setTimeout(previewDigest, 700); } },
+  { id: 'a:safety', title: 'Safety limits & blocked numbers', icon: '🛡️', kw: 'spam flood rate limit block protect cost', run: () => goSetup('settings', '#safety-section') },
   { id: 'a:backup', title: 'Download a backup', icon: '💾', kw: 'save copy export data safe', run: () => downloadBackup() },
   { id: 'a:backups', title: 'Backups & restore', icon: '🗄️', kw: 'restore automatic history', run: () => goSetup('settings', '#backup-section') },
   { id: 'a:csv-customers', title: 'Export customers (CSV)', icon: '👥', kw: 'spreadsheet excel download', run: () => { location.href = '/admin/export/customers.csv'; } },
@@ -3718,6 +3766,40 @@ async function startRestore(payload, label) {
       setTimeout(() => location.reload(), 900);       // simplest way to make every page show the restored data
     } catch (e) { toast('Restore failed: ' + e.message, true); go.disabled = false; go.textContent = 'Try again'; }
   };
+}
+
+
+// ── Safety ──────────────────────────────────────────────────────────────────
+async function loadSafety() {
+  try {
+    const d = await fetch('/admin/safety').then(r => r.json());
+    const s = d.stats;
+    document.getElementById('sf-stats').textContent =
+      `Today: ${s.repliesToday} AI repl${s.repliesToday === 1 ? 'y' : 'ies'} · ${s.throttled} customer${s.throttled === 1 ? '' : 's'} paused · ${s.dropped} message${s.dropped === 1 ? '' : 's'} ignored while paused · ${s.blocked} from blocked numbers · ${s.truncated} shortened · ${s.capped} held by the daily limit`;
+    const box = document.getElementById('sf-blocked');
+    box.innerHTML = d.blocked.length ? d.blocked.map(b => `<div class="sf-blocked-row">
+        <span class="who">${escHtml(b.name || b.phone)}<small>${escHtml(b.phone)} · blocked ${new Date(b.at).toLocaleDateString()}${b.reason ? ' · ' + escHtml(b.reason) : ''}</small></span>
+        <button class="btn-csv" onclick="unblock('${escAttr(b.phone)}')">Unblock</button></div>`).join('')
+      : '<div class="sch-hint">No blocked numbers.</div>';
+  } catch (e) {}
+}
+async function addBlock() {
+  const input = document.getElementById('sf-block-phone');
+  const phone = input.value.replace(/[\s()+\-]/g, '');
+  if (!/^\d{5,20}$/.test(phone)) return toast('Enter the number with country code, digits only', true);
+  await blockNumber(phone, '', true);
+  input.value = '';
+}
+async function blockNumber(phone, name, skipConfirm) {
+  if (!skipConfirm && !confirm(`Block ${name || phone}?\n\nHisho will ignore everything they send — no reply, no AI call, no record. You can unblock them in Settings → Safety.`)) return;
+  const r = await fetch('/admin/block', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ phone }) });
+  if (!r.ok) return toast((await r.json()).error || 'Could not block', true);
+  toast((name || phone) + ' is blocked');
+  loadSafety(); refreshInbox(true);
+}
+async function unblock(phone) {
+  await fetch('/admin/block/' + encodeURIComponent(phone), { method: 'DELETE' });
+  toast('Unblocked'); loadSafety();
 }
 
 function escHtml(str) {

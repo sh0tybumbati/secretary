@@ -15,7 +15,7 @@ Suggestions agreed to be implemented. Tick items off as they ship.
 - [x] WhatsApp quick-reply buttons / lists for time slots *(ideas: buttons on booking confirmations, 'Add to calendar' link, service picker from the services list, WhatsApp flows for the whole booking form)*
 - [ ] Payments / deposits at booking
 - [x] Backup & export (JSON, CSV, scheduled backups) *(ideas: encrypted backups, off-site copy to cloud storage, per-customer data export/delete for privacy requests)*
-- [ ] Safety rails (rate limits, spam filter, owner-approval mode for risky actions)
+- [x] Safety rails: rate limits, flood/spam filter, daily AI cap, block list *(still open: an owner-approval mode where the AI's cancellations and reschedules wait for your tap — it needs a call on how much autonomy you want it to have)*
 
 - [x] Bentos page — AI-made metric widgets *(first pass; ideas: drag-to-reorder, alerts when a metric crosses a threshold, custom date ranges)*
 

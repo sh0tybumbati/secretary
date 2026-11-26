@@ -96,6 +96,16 @@ When the bot can't answer a factual question it escalates, and the question land
   "💡 You already answered this" — one click drafts a clean KB entry from your reply (AI-tidied when a model is available) for you to edit and save.
 - Ask Boss Chat "what couldn't you answer this week?" or "add the parking answer" — it can list and resolve gaps for you.
 
+## Safety rails
+
+Anyone with your WhatsApp number can message it, and every message can cost an AI reply. **Settings → Safety** (on by default) keeps that in check:
+
+- **Flood control** — a customer who sends more than N messages in a few minutes (default 15 in 5), or the same message over and over, gets one polite "I'm pausing for a few minutes" note, then is ignored quietly until the window passes. It lands in **Needs you** so a human can look; nobody else is affected.
+- **Daily AI limit** — a cap on AI replies per day (default 1,000; 0 = no cap). Past it, customers get a "we're very busy" note, their messages wait in Needs you, and the AI isn't called — so a spike or a loop can't turn into a surprise bill.
+- **Long messages** are shortened before the AI reads them (your chat log keeps the full text).
+- **Block list** — 🚫 Block on any inbox item (or add a number in Settings). Blocked numbers are ignored completely: no reply, no AI call, no record. Unblock any time.
+- Reminder buttons, ratings and conversations you've taken over are never throttled, and today's counts are shown right in the panel.
+
 ## Backup, restore & export
 
 Everything Hisho knows lives in one file, so **Settings → Data & backup** makes it easy to protect:
