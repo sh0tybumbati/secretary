@@ -322,3 +322,22 @@ test("kb gap tools: list (with owner answer) and resolve", async () => {
   assert.equal(deps.state.kb, "**Q: Parking?**\nFree parking behind the shop.");
   assert.deepEqual(gaps.map((g) => g.id), ["g2"]);
 });
+
+test("offer_time_slots / offer_choices: flag what to attach, honour the buttons toggle and closures", async () => {
+  const sch = { weekly: { mon: [["09:00", "11:00"]], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] }, holidays: [], services: [{ name: "Color", minutes: 60 }], bufferMinutes: 0, afterHours: { mode: "ai", message: "" } };
+  const mk = (interactive = true) => createToolRegistry(makeDeps({ getSchedule: () => sch, getConfig: () => ({ businessHours: "x", slotMinutes: 30, autoConfirm: true, interactive }) }));
+  const ctx = { phone: "1", channel: "customer" };
+  const on = await mk().dispatch("offer_time_slots", { date: "2026-12-07", service: "Color" }, ctx);
+  assert.deepEqual([on.offered, on.minutes, on.slots.map((s) => s.time)], [true, 60, ["09:00", "09:30", "10:00"]]);
+  const closed = await mk().dispatch("offer_time_slots", { date: "2026-12-08" }, ctx);
+  assert.deepEqual([closed.offered, closed.closed], [false, true]);
+  const off = await mk(false).dispatch("offer_time_slots", { date: "2026-12-07" }, ctx);
+  assert.equal(off.offered, false);
+  assert.match(off.note, /Buttons are off/);
+
+  const c = await mk().dispatch("offer_choices", { options: "Haircut | Beard trim|Both" }, ctx);
+  assert.deepEqual([c.offered, c.options], [true, ["Haircut", "Beard trim", "Both"]]);
+  assert.equal((await mk().dispatch("offer_choices", { options: "Only one" }, ctx)).offered, false);
+  assert.equal((await mk(false).dispatch("offer_choices", { options: "A|B" }, ctx)).offered, false);
+  assert.ok(!createToolRegistry(makeDeps()).schemasForChannel("owner").some((t) => t.name === "offer_choices"));
+});

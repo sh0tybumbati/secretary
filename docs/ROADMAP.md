@@ -9,7 +9,7 @@ Suggestions agreed to be implemented. Tick items off as they ship.
 - [ ] Multi-language replies (+ Japanese admin UI)
 - [x] Daily digest to the owner (today's bookings, escalations, unanswered questions) *(ideas: weekly summary, evening recap, digest of bentos, skip closed days, WhatsApp template messages so it works outside the 24h window)*
 - [x] Knowledge-base gap finder (unanswered questions → one-click KB entries) *(ideas: detect gaps from low-confidence answers, not only escalations; suggest KB rewrites when facts conflict; weekly 'top gaps' in the digest)*
-- [ ] WhatsApp quick-reply buttons / lists for time slots
+- [x] WhatsApp quick-reply buttons / lists for time slots *(ideas: buttons on booking confirmations, 'Add to calendar' link, service picker from the services list, WhatsApp flows for the whole booking form)*
 - [ ] Payments / deposits at booking
 - [ ] Backup & export (JSON, CSV, scheduled backups)
 - [ ] Safety rails (rate limits, spam filter, owner-approval mode for risky actions)

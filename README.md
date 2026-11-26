@@ -63,6 +63,20 @@ Hisho messages customers automatically (Settings → Automation / Reminder messa
 - **Quick replies:** a customer replying just **C** confirms and **X** cancels; the owner is alerted on cancellations. Toggle with *Reply C / X to reminders*.
 - **Rescheduling** (by the customer or in the dashboard) resets reminders for the new time.
 
+## Tap-to-reply buttons
+
+With **Settings → Tap-to-reply buttons** on (default), WhatsApp shows tappable options instead of making customers type:
+
+- **Time slots:** the bot offers a list of open times (up to 10, spread across the day) for one date — the customer taps one and the bot
+  confirms and books. Durations, hours and holidays are respected.
+- **Choices:** short either/or questions ("Haircut / Beard trim / Both") appear as buttons, or a list for more options.
+- **Reminders:** the 24h reminder carries **✅ Confirm · 🔄 Reschedule · ❌ Cancel**. Confirm/Cancel update the booking and alert you on cancellations;
+  Reschedule hands the customer to the bot to pick a new time.
+- **Ratings:** the post-visit follow-up is a 1–5 ⭐ list.
+
+Customers can always type instead. If WhatsApp refuses a button message, a numbered text version is sent so nothing is lost.
+The **Test Customer** page renders the same buttons so you can try the flow offline.
+
 ## Knowledge gaps
 
 When the bot can't answer a factual question it escalates, and the question lands in **Knowledge Base → Knowledge gaps**:

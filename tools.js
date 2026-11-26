@@ -74,6 +74,8 @@ function buildToolDefs(deps) {
     setDailyDigestDef(deps),
     listKbGapsDef(deps),
     resolveKbGapDef(deps),
+    offerTimeSlotsDef(deps),
+    offerChoicesDef(deps),
   ];
 }
 
@@ -578,6 +580,59 @@ function resolveKbGapDef(deps) {
       deps.appendKB(gapsLib.formatEntry(gap.question, args.answer));
       deps.saveGaps(gaps.filter((g) => g.id !== args.id));
       return { saved: true };
+    },
+  };
+}
+
+// ── Tap-to-reply messages (customer) ──────────────────────────────────────
+// These don't send anything themselves: the host attaches the buttons/list to the
+// reply the model writes next, so the customer gets one message with tappable options.
+const interactiveOn = (deps) => deps.getConfig().interactive !== false;
+
+function offerTimeSlotsDef(deps) {
+  return {
+    name: "offer_time_slots",
+    description:
+      "Offer the customer a tappable list of open times for ONE date (use instead of typing the times out). " +
+      "A list of up to 10 slots is attached to your next reply, so keep that reply short and do not repeat the times. " +
+      "When the customer taps a time you receive it as a message — then confirm details and book.",
+    channels: ["customer"],
+    parameters: {
+      type: "object",
+      properties: {
+        date: { type: "string", description: "YYYY-MM-DD" },
+        service: { type: "string", description: "Service wanted, so its duration is respected" },
+      },
+      required: ["date"],
+    },
+    handler: async (args) => {
+      const cfg = deps.getConfig();
+      const r = sched.availableSlots(scheduleOf(deps), args.date, deps.loadAppointments(), { service: args.service, slotMinutes: cfg.slotMinutes || 30 });
+      if (r.closed) return { offered: false, date: args.date, closed: true, reason: r.reason, note: "Closed that day — suggest another date." };
+      if (!r.slots.length) return { offered: false, date: args.date, slots: [], note: "Fully booked that day — suggest another date." };
+      if (!interactiveOn(deps)) return { offered: false, date: args.date, slots: r.slots.map((s) => s.time), note: "Buttons are off: list a few of these times in your message." };
+      return { offered: true, date: args.date, service: args.service || "", minutes: r.minutes, slots: r.slots, note: "A tappable list of these times will be attached to your reply." };
+    },
+  };
+}
+
+function offerChoicesDef(deps) {
+  return {
+    name: "offer_choices",
+    description:
+      "Give the customer 2-10 tappable options for a short question (e.g. which service, yes/no). " +
+      "Options appear as buttons (up to 3 short ones) or a list, attached to your next reply. Do not also type the options out.",
+    channels: ["customer"],
+    parameters: {
+      type: "object",
+      properties: { options: { type: "string", description: "Options separated by | , e.g. Haircut|Beard trim|Both" } },
+      required: ["options"],
+    },
+    handler: async (args) => {
+      const options = String(args.options).split("|").map((o) => o.trim()).filter(Boolean);
+      if (options.length < 2) return { offered: false, error: "Provide at least two options separated by |" };
+      if (!interactiveOn(deps)) return { offered: false, note: "Buttons are off: ask the question in plain text." };
+      return { offered: true, options: options.slice(0, 10), note: "These will be attached to your reply as tappable options." };
     },
   };
 }

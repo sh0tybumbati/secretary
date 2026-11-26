@@ -9,6 +9,8 @@ const DEFAULT_TEMPLATES = {
   "24h": "Hi {name}! Reminder: your {service} is tomorrow at {time}. Reply C to confirm or X to cancel — or message me here to reschedule.",
   "1h": "Hi {name}! Your {service} is in about 1 hour ({time}). See you soon! 👋",
 };
+// Used instead of the text default when the reminder carries Confirm / Reschedule / Cancel buttons.
+const BUTTON_TEMPLATE_24H = "Hi {name}! Reminder: your {service} is tomorrow at {time}.";
 
 function parseApptDateTime(appt) {
   if (!appt || !appt.date || !appt.time) return null;
@@ -94,6 +96,6 @@ function findReminderTarget(appts, phone, nowMs) {
 }
 
 module.exports = {
-  DEFAULT_TEMPLATES, parseApptDateTime, renderTemplate, isRemindable,
+  DEFAULT_TEMPLATES, BUTTON_TEMPLATE_24H, parseApptDateTime, renderTemplate, isRemindable,
   dueReminders, resetReminderState, parseReminderReply, findReminderTarget,
 };

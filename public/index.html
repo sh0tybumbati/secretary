@@ -1309,6 +1309,14 @@
   .gap-reason { font-size: 11px; color: var(--text-muted); font-family: var(--mono); margin: -2px 0 8px; }
   .gap-owner { background: var(--accent-dim); border: 1px solid var(--accent-glow); border-radius: 8px; padding: 8px 10px; margin: 0 0 10px; font-size: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .gap-owner b { color: var(--accent); font-weight: 600; }
+
+  .wa-options { align-self: flex-start; display: flex; flex-direction: column; gap: 6px; max-width: 78%; margin: -2px 0 10px 4px; }
+  .wa-opt { background: var(--surface); border: 1px solid var(--border); color: var(--accent); border-radius: 10px; padding: 9px 14px; font-size: 13px; font-weight: 600; text-align: center; cursor: pointer; font-family: var(--sans); }
+  .wa-opt small { display: block; font-weight: 400; color: var(--text-muted); font-size: 10px; margin-top: 2px; font-family: var(--mono); }
+  .wa-opt:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-dim); }
+  .wa-opt:disabled { opacity: .45; cursor: default; } .wa-opt.picked { opacity: 1; border-color: var(--green); color: var(--green); }
+  .wa-options.list { background: var(--raised); border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
+  .wa-list-head { color: var(--accent); font-weight: 700; font-size: 12px; text-align: center; padding: 2px 0 4px; }
 </style>
 </head>
 <body>
@@ -1536,6 +1544,16 @@
               </div>
               <label class="toggle-wrap">
                 <input type="checkbox" id="s-REMINDER_1H">
+                <span class="toggle-track"><span class="toggle-thumb"></span></span>
+              </label>
+            </div>
+            <div style="background:var(--raised);border:1px solid var(--border);border-radius:8px;padding:14px 16px;display:flex;align-items:center;justify-content:space-between">
+              <div>
+                <div style="font-size:13px;font-weight:600;margin-bottom:3px">Tap-to-reply buttons</div>
+                <div style="font-family:var(--mono);font-size:10px;color:var(--text-muted)">Time slots, choices, reminders</div>
+              </div>
+              <label class="toggle-wrap">
+                <input type="checkbox" id="s-INTERACTIVE_MESSAGES" data-help="When ON, WhatsApp shows tappable buttons and lists: pick a time slot from a list, Confirm / Reschedule / Cancel buttons on reminders, and a star-rating list after visits. Customers can still just type. If WhatsApp can't deliver a button message, a numbered text version is sent instead.">
                 <span class="toggle-track"><span class="toggle-thumb"></span></span>
               </label>
             </div>
@@ -2392,7 +2410,7 @@ async function loadSettings() {
       const el = document.getElementById('s-' + k);
       if (el) el.value = s[k] || '';
     });
-    ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','DIGEST_ENABLED','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
+    ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','INTERACTIVE_MESSAGES','DIGEST_ENABLED','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
       const el = document.getElementById('s-' + k);
       if (el) el.checked = s[k] === 'true';
     });
@@ -2529,7 +2547,7 @@ async function saveSettings() {
     const el = document.getElementById('s-' + k);
     if (el) settings[k] = el.value;
   });
-  ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','DIGEST_ENABLED','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
+  ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','INTERACTIVE_MESSAGES','DIGEST_ENABLED','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
     const el = document.getElementById('s-' + k);
     if (el) settings[k] = el.checked ? 'true' : 'false';
   });
@@ -2952,6 +2970,41 @@ function addPreviewBubble(text, role, escalated) {
   previewEl.scrollTop = previewEl.scrollHeight;
 }
 
+
+// Tap-to-reply options (buttons / list) as the customer would see them in WhatsApp.
+function renderPreviewOptions(msg) {
+  const items = msg.type === 'buttons' ? msg.buttons : msg.rows;
+  const box = document.createElement('div');
+  box.className = 'wa-options ' + msg.type;
+  if (msg.type === 'list') {
+    const head = document.createElement('div');
+    head.className = 'wa-list-head';
+    head.textContent = '☰ ' + msg.button;
+    box.appendChild(head);
+  }
+  items.forEach(it => {
+    const b = document.createElement('button');
+    b.className = 'wa-opt';
+    b.innerHTML = `<span>${escHtml(it.title)}</span>${it.description ? `<small>${escHtml(it.description)}</small>` : ''}`;
+    b.onclick = () => {
+      box.querySelectorAll('button').forEach(x => { x.disabled = true; });
+      b.classList.add('picked');
+      // A tap reaches the bot as plain text, exactly like on WhatsApp.
+      const text = it.id.startsWith('slot|') ? slotTapText(it) : it.title;
+      document.getElementById('preview-input').value = text;
+      sendPreviewMessage();
+    };
+    box.appendChild(b);
+  });
+  previewEl.appendChild(box);
+  previewEl.scrollTop = previewEl.scrollHeight;
+}
+function slotTapText(it) {
+  const [, date, time, svc] = it.id.split('|');
+  const d = new Date(date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  return `I'd like the ${it.title} slot on ${d} (${date} ${time})${svc ? ' for a ' + svc : ''}.`;
+}
+
 async function sendPreviewMessage() {
   const input = document.getElementById('preview-input');
   const btn = document.getElementById('preview-send-btn');
@@ -2982,6 +3035,7 @@ async function sendPreviewMessage() {
       addPreviewBubble('Error: ' + data.error, 'bot');
     } else {
       addPreviewBubble(data.reply, 'bot', data.escalated);
+      if (data.interactive) renderPreviewOptions(data.interactive);
       (data.bookings || []).forEach(b => {
         const card = document.createElement('div');
         card.className = 'booking-confirm-card';

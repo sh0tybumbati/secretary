@@ -17,6 +17,7 @@ const esc = require("./escalations");
 const schedule = require("./schedule");
 const digest = require("./digest");
 const gapsLib = require("./gaps");
+const interactive = require("./interactive");
 
 const app = express();
 app.use(express.json());
@@ -282,6 +283,8 @@ ${schedule.isOpenNow(getSchedule(), now) ? "Right now the business is OPEN." : `
 
 BOOKING & CALENDAR:
 - Use the check_availability tool to find real open slots before offering or confirming a time. Never invent availability.
+- To let the customer pick a time, call offer_time_slots for ONE date (a tappable list is attached to your reply, so keep the text short and don't type the times out). When they tap one you receive "I'd like the 10:00 AM slot on Tue, Dec 8 (2026-12-08 10:00) for a Cut." — confirm name and service if missing, then book.
+- For a short either/or question (which service, yes/no) call offer_choices with options separated by | (they become buttons).
 - Once the customer confirms name, service, date, and time, call book_appointment.
 - To change or cancel, call lookup_appointment first to get the appointment id, then reschedule_appointment or cancel_appointment.
 - When a customer shares a lasting preference (e.g. "always mornings"), call save_customer_note.
@@ -466,6 +469,36 @@ async function sendWhatsApp(to, text) {
   return cleanText;
 }
 
+const interactiveEnabled = () => process.env.INTERACTIVE_MESSAGES !== "false";
+
+// Send buttons / a list. If Meta rejects it (or the number can't render it), fall back to
+// a numbered plain-text message so the customer can still reply.
+async function sendInteractive(to, msg) {
+  if (!process.env.WHATSAPP_TOKEN || !process.env.WHATSAPP_PHONE_ID) return msg.body;
+  try {
+    await axios.post(
+      `https://graph.facebook.com/v19.0/${process.env.WHATSAPP_PHONE_ID}/messages`,
+      interactive.toMeta(to, msg),
+      { headers: { Authorization: `Bearer ${process.env.WHATSAPP_TOKEN}` } }
+    );
+  } catch (err) {
+    console.warn("⚠️ Interactive message rejected, sending plain text:", err.response?.data?.error?.message || err.message);
+    await sendWhatsApp(to, interactive.plainFallback(msg));
+  }
+  return msg.body;
+}
+
+// If the model asked for tappable options this turn, build the message to attach to its reply.
+function interactiveFromActions(actions, replyText) {
+  if (!interactiveEnabled()) return null;
+  const text = (replyText || "").trim();
+  const slots = actions.find((a) => a.name === "offer_time_slots" && a.result?.offered);
+  if (slots) return interactive.slotsMessage(text, slots.result);
+  const choices = actions.find((a) => a.name === "offer_choices" && a.result?.offered);
+  if (choices) return interactive.choicesMessage(text, choices.result.options);
+  return null;
+}
+
 async function notifyEscalation(customerPhone, lastMessage) {
   if (!process.env.OWNER_PHONE) return;
   const alert = `⚠️ ESCALATION NEEDED\nCustomer: ${customerPhone}\nLast message: "${lastMessage}"\n\nPlease follow up directly.`;
@@ -479,6 +512,7 @@ function getEngineConfig() {
     businessHours: process.env.BUSINESS_HOURS || "Monday-Saturday, 9AM-6PM",
     slotMinutes: parseInt(process.env.SLOT_MINUTES || "30", 10),
     autoConfirm: process.env.AUTO_CONFIRM !== "false",
+    interactive: process.env.INTERACTIVE_MESSAGES !== "false",
   };
 }
 
@@ -811,7 +845,7 @@ app.post("/admin/simulate", async (req, res) => {
     const escalated = result.actions.some((a) => a.name === "escalate_to_human");
 
     logActivity({ type: "message", phone: "preview", incomingText: message, reply: cleanReply, escalated });
-    res.json({ reply: cleanReply, escalated, bookings });
+    res.json({ reply: cleanReply, escalated, bookings, interactive: interactiveFromActions(result.actions, cleanReply) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1180,6 +1214,7 @@ app.get("/admin/settings", (req, res) => {
     PORT: process.env.PORT || "3000",
     REMINDER_24H: process.env.REMINDER_24H ?? "true",
     REMINDER_1H: process.env.REMINDER_1H ?? "true",
+    INTERACTIVE_MESSAGES: process.env.INTERACTIVE_MESSAGES ?? "true",
     DIGEST_ENABLED: process.env.DIGEST_ENABLED ?? "false",
     DIGEST_TIME: process.env.DIGEST_TIME || "08:00",
     REMINDER_REPLIES: process.env.REMINDER_REPLIES ?? "true",
@@ -1225,10 +1260,17 @@ app.post("/webhook", async (req, res) => {
     const entry = req.body?.entry?.[0];
     const changes = entry?.changes?.[0]?.value;
     const message = changes?.messages?.[0];
-    if (!message || message.type !== "text") return;
-
+    if (!message) return;
+    const parsed = interactive.parseIncoming(message);
+    if (!parsed) return;                       // images, audio, etc. are still ignored
+    const resolved = interactive.resolveIncoming(parsed);   // a tap becomes the text the AI would have received
     const from = message.from;
-    const incomingText = message.text.body;
+    let incomingText = resolved.text;
+    const reminderAction = resolved.action?.type === "reminder" ? resolved.action : null;
+    if (reminderAction?.kind === "resched") {
+      const a = loadAppointments().find((x) => x.id === reminderAction.apptId && x.phone === from);
+      incomingText = a ? `I need to reschedule my ${a.service || "appointment"} on ${a.date} at ${a.time}.` : "I need to reschedule my appointment.";
+    }
     console.log(`📨 [${from}]: ${incomingText}`);
 
     const session = getSession(from);
@@ -1236,11 +1278,21 @@ app.post("/webhook", async (req, res) => {
     if (session.history.length > 20) session.history = session.history.slice(-20);
     appendChatLog(from, "user", incomingText);
 
-    // Quick replies to a reminder: "C" confirms, "X" cancels
-    const quick = process.env.REMINDER_REPLIES !== "false" && reminders.parseReminderReply(incomingText);
+    // Reminder replies: the Confirm / Cancel buttons, or a typed "C" / "X".
+    const quick = reminderAction
+      ? (reminderAction.kind === "confirm" || reminderAction.kind === "cancel" ? reminderAction.kind : null)
+      : (process.env.REMINDER_REPLIES !== "false" && reminders.parseReminderReply(incomingText));
     if (quick) {
       const all = loadAppointments();
-      const target = reminders.findReminderTarget(all, from, Date.now());
+      const target = reminderAction
+        ? all.find((a) => a.id === reminderAction.apptId && a.phone === from)
+        : reminders.findReminderTarget(all, from, Date.now());
+      if (reminderAction && (!target || !reminders.isRemindable(target))) {
+        const gone = "That appointment is no longer active. Message me any time to book a new one.";
+        appendChatLog(from, "assistant", gone);
+        try { await sendWhatsApp(from, gone); } catch (_) {}
+        return;
+      }
       if (target) {
         const i = all.findIndex(a => a.id === target.id);
         let reply;
@@ -1324,7 +1376,9 @@ app.post("/webhook", async (req, res) => {
     }
 
     try {
-      await sendWhatsApp(from, cleanReply);
+      const tappable = interactiveFromActions(result.actions, cleanReply);
+      if (tappable) await sendInteractive(from, tappable);
+      else await sendWhatsApp(from, cleanReply);
       if (needsEscalation) await notifyEscalation(from, incomingText);
     } catch (err) {
       console.error("❌ WhatsApp send failed:", err.message);
@@ -1385,10 +1439,15 @@ async function runReminderCheck() {
     // If both are due (e.g. after downtime) send only the most imminent one.
     const window = due.includes("1h") ? "1h" : due[0];
     if (window) {
-      const tpl = (window === "24h" ? process.env.REMINDER_TEMPLATE_24H : process.env.REMINDER_TEMPLATE_1H)
+      const withButtons = window === "24h" && interactiveEnabled();
+      let tpl = (window === "24h" ? process.env.REMINDER_TEMPLATE_24H : process.env.REMINDER_TEMPLATE_1H)
         || reminders.DEFAULT_TEMPLATES[window];
+      // The stock text tells people to "reply C or X"; with buttons that's redundant.
+      if (withButtons && tpl === reminders.DEFAULT_TEMPLATES["24h"]) tpl = reminders.BUTTON_TEMPLATE_24H;
       try {
-        await sendWhatsApp(appt.phone, reminders.renderTemplate(tpl, appt, process.env.BUSINESS_NAME));
+        const text = reminders.renderTemplate(tpl, appt, process.env.BUSINESS_NAME);
+        if (withButtons) await sendInteractive(appt.phone, interactive.reminderMessage(text, appt.id));
+        else await sendWhatsApp(appt.phone, text);
         appt.reminded24h = true;
         if (window === "1h") appt.reminded1h = true;
         changed = true;
@@ -1397,7 +1456,9 @@ async function runReminderCheck() {
     }
     if (process.env.FOLLOWUP_MESSAGES !== "false" && !appt.feedbackSent && ms < -3600000 && ms > -7200000 && appt.status !== "cancelled" && appt.status !== "no-show") {
       try {
-        await sendWhatsApp(appt.phone, `Hi ${name}! How was your ${service} today? Reply with a rating from 1–5 ⭐`);
+        const ask = `Hi ${name}! How was your ${service} today?`;
+        if (interactiveEnabled()) await sendInteractive(appt.phone, interactive.ratingMessage(ask));
+        else await sendWhatsApp(appt.phone, `${ask} Reply with a rating from 1–5 ⭐`);
         appt.feedbackSent = true; changed = true;
         logActivity({ type: "feedback-request", phone: appt.phone, apptId: appt.id });
       } catch (_) {}
