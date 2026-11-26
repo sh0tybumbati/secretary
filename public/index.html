@@ -1389,8 +1389,8 @@
     .view-header { padding-left: 16px !important; padding-right: 16px !important; }
     .view-body, .bento-body, .inbox-body, .broadcast-body, .analytics-body { padding-left: 14px !important; padding-right: 14px !important; }
     [style*="grid-template-columns:1fr 1fr 1fr"], [style*="grid-template-columns:1fr 1fr;"], [style*="grid-template-columns: 1fr 1fr"] { grid-template-columns: 1fr !important; }
-    .bento-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
-    .bento.m, .bento.l { grid-column: span 2; }
+    .bento-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); grid-auto-rows: minmax(150px, auto); }
+    .bento.m, .bento.l { grid-column: auto; }
     .inbox-reply textarea { min-width: 0; }
     .demo-chips { padding-left: 14px; padding-right: 14px; }
     #view-settings .view-body { padding: 16px 14px 28px; }
@@ -1402,7 +1402,6 @@
     .cal-title { flex-basis: 100%; order: -1; }
     .cal-topbar .btn-csv { margin-left: 0 !important; }
     #cal-body { overflow-x: auto !important; }
-    .cal-month, .cal-week, .cal-day { min-width: 620px; }   /* the month grid needs its width — scroll it instead of the whole page */
   }
   @media (max-height: 640px) { #help-switch { display: none; } }
 
@@ -1574,6 +1573,57 @@
   .cal-busy { position: absolute; left: 2px; right: 2px; border-radius: 4px; border-left: 3px solid var(--text-muted); background: repeating-linear-gradient(135deg, var(--hatch) 0 6px, transparent 6px 12px), var(--raised); opacity: .92; font-family: var(--mono); font-size: 10px; color: var(--text-muted); padding: 2px 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
   .cal-busy.all-day { opacity: .6; }
   .cal-busy-chip { font-size: 10px; color: var(--text-muted); font-family: var(--mono); margin-top: 2px; }
+
+  /* ── Touch & phone polish ─────────────────────────────────────────────────── */
+  @media (max-width: 820px), (pointer: coarse) {
+    /* Fingers need ~40px: lift the small controls without changing how they look on a desktop. */
+    .btn-csv, .btn-answer, .btn-dismiss, .btn-reply-toggle, .btn-send-reply, .btn-cancel-reply, .btn-filter, .btn-filter-clear,
+    .cal-nav-btn, .cal-today-btn, .cal-add-btn, .cal-view-btn, .bento-add-btn, .setup-go, .setup-link, .move-go,
+    .bk-row button, .bk-row a, .theme-seg button, .tut-btn, .btn-save-answer, .btn-cancel-answer, .btn-modal-save, .btn-modal-cancel,
+    .demo-chips button, .sch-x { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; }
+    .btn-csv { padding-left: 14px; padding-right: 14px; }
+    .instruction-del { min-width: 40px; min-height: 40px; padding: 10px; }
+    .sch-x { min-width: 40px; padding: 0 10px; }
+    .chat-textarea, .bento-ask input, .ic-url input, .sf-row input, .bk-auto input, .field input, .field select, .field textarea { min-height: 42px; font-size: 16px; }   /* 16px also stops iOS zooming into focused inputs */
+    button:not(#demo-bar button):not(.help-stop):not(.nav-btn):not(.palette-btn) { min-height: 40px; min-width: 40px; }
+    input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=hidden]):not([type=range]), select, textarea { min-height: 42px; font-size: 16px; }
+    .bento-tools { display: flex !important; }                        /* there is no "hover" on a touch screen, so the move/resize/remove tools must always be there */
+    .bento-tools button { min-width: 40px; font-size: 15px; }
+    .bento-head { flex-wrap: wrap; row-gap: 2px; }
+    .bento-head span.t { flex: 1 1 100%; max-width: none; }
+    .bento-tools { margin-left: auto; }
+    input[type=checkbox] { width: 20px; height: 20px; }
+    .move-notify, .sch-lbl, .inbox-actions label { min-height: 40px; }
+    .cal-hour-line { min-height: 60px; }
+  }
+  @media (max-width: 820px) {
+    /* Accounts: a list of tappable cards instead of a table that runs off the screen. */
+    .accounts-filter { flex-wrap: wrap; gap: 8px; }
+    .cashflow-bar { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+    .cashflow-value { font-size: 22px; }
+    .customers-table thead { display: none; }
+    .customers-table, .customers-table tbody { display: block; }
+    .customers-table tr.clickable { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; padding: 14px 16px; border-bottom: 1px solid var(--border); min-height: 64px; }
+    .customers-table tr.clickable td { display: block; padding: 0; border: 0; }
+    .customers-table tr.clickable td:nth-child(1) { grid-column: 1; grid-row: 1; }
+    .customers-table tr.clickable td:nth-child(4) { grid-column: 2; grid-row: 1; justify-self: end; align-self: start; }
+    .customers-table tr.clickable td:nth-child(2) { grid-column: 1; grid-row: 2; }
+    .customers-table tr.clickable td:nth-child(2)::after { content: " bookings"; color: var(--text-muted); }
+    .customers-table tr.clickable td:nth-child(3) { grid-column: 2; grid-row: 2; justify-self: end; }
+    .customers-table tr.clickable td:nth-child(3)::before { content: "last "; }
+    /* Calendar month: a dot per booking (tap the day to see them) instead of unreadable text. */
+    .cal-month, .cal-week { min-width: 0; }
+    .cal-week { min-width: 640px; }
+    .cal-week.single { min-width: 0; }                       /* one day fits the screen */
+    .cal-day { min-height: 64px; padding: 4px 3px; }
+    .cal-dow { padding: 6px 2px; text-align: center; font-size: 9px; }
+    .cal-day-num { margin-left: auto; margin-right: auto; }
+  }
+  .cal-dots { display: flex; flex-wrap: wrap; gap: 3px; justify-content: center; margin-top: 3px; }
+  .cal-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); display: block; }
+  .cal-dots i.bot { background: var(--green); } .cal-dots i.pending { background: var(--orange); }
+  .cal-dots i.cancelled { background: var(--text-muted); opacity: .45; } .cal-dots i.no-show { background: var(--red); }
+  .cal-dots b { font-size: 9px; font-weight: 600; color: var(--text-muted); line-height: 7px; }
 </style>
 </head>
 <body>
@@ -2588,7 +2638,7 @@ function switchView(name, btn) {
   if (name === 'settings') { loadModels(true); loadSchedule(); loadBackups(); loadSafety(); loadIcal(); }
   if (name === 'kb') loadKBView();
   if (name === 'accounts') loadAccountsView();
-  if (name === 'calendar') loadCalendarAppointments();
+  if (name === 'calendar') { calPhoneDefault(); loadCalendarAppointments(); }
   if (name === 'broadcast') loadBroadcastStats();
   if (name === 'analytics') loadAnalyticsView();
   if (name === 'bentos') loadBentosView();
@@ -3904,6 +3954,27 @@ async function clearIcalImport() {
   toast('Stopped syncing'); loadIcal();
 }
 
+
+// ── Calendar on touch screens ───────────────────────────────────────────────
+let calPhoneInit = false;
+function calPhoneDefault() {
+  if (calPhoneInit) return;
+  calPhoneInit = true;
+  if (matchMedia('(max-width: 820px)').matches) { calView = 'day'; document.querySelectorAll('.cal-view-btn').forEach(b => b.classList.toggle('active', b.dataset.v === 'day')); }
+}
+(function calSwipe() {
+  let x0 = null, y0 = 0, t0 = 0;
+  const body = document.getElementById('cal-body');
+  if (!body) return;
+  body.addEventListener('touchstart', e => { if (e.touches.length === 1) { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; t0 = Date.now(); } }, { passive: true });
+  body.addEventListener('touchend', e => {
+    if (x0 === null || calView === 'month') { x0 = null; return; }                       // a week is wider than the screen and scrolls sideways, so only the day view swipes
+    const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+    if (calView === 'day' && Math.abs(dx) > 70 && Math.abs(dy) < 45 && Date.now() - t0 < 600) calNav(dx < 0 ? 1 : -1);
+    x0 = null;
+  }, { passive: true });
+})();
+
 function escHtml(str) {
   return String(str)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -4503,6 +4574,7 @@ let appointments = [];
 let editingApptId = null;
 
 let calSchedule = null;
+let calScroll = null;   // time-grid scroll position, kept across navigation and re-renders
 let calBusy = {};   // busy time imported from the owner's other calendar, by date
 async function loadCalendarAppointments() {
   try {
@@ -4711,7 +4783,8 @@ function renderMonth(body) {
     const info = calDayInfo(ds);
     cell.className = 'cal-day' + (inMonth ? '' : ' other-month') + (isToday ? ' today' : '') + (info.closed ? ' closed' : '');
     if (info.closed && info.reason && info.reason !== 'Closed') cell.title = info.reason;
-    cell.onclick = () => openNewApptModal(ds);
+    const narrow = matchMedia('(max-width: 820px)').matches;
+    cell.onclick = narrow ? () => { calDate = new Date(ds + 'T00:00:00'); setCalView('day'); } : () => openNewApptModal(ds);   // on a phone a tap opens that day
     calDropZone(cell, ds, false);
 
     const num = document.createElement('div');
@@ -4720,7 +4793,14 @@ function renderMonth(body) {
     cell.appendChild(num);
 
     const dayAppts = apptsByDate(ds);
-    dayAppts.slice(0, 3).forEach(a => {
+    if (narrow && dayAppts.length) {
+      const dots = document.createElement('div');
+      dots.className = 'cal-dots';
+      dayAppts.slice(0, 6).forEach(a => { const d = document.createElement('i'); d.className = (a.bookedByBot ? 'bot ' : '') + (a.status || ''); dots.appendChild(d); });
+      if (dayAppts.length > 6) { const m = document.createElement('b'); m.textContent = '+' + (dayAppts.length - 6); dots.appendChild(m); }
+      cell.appendChild(dots);
+    }
+    (narrow ? [] : dayAppts.slice(0, 3)).forEach(a => {
       const tag = document.createElement('div');
       const statusCls = a.status && a.status !== 'upcoming' ? ' ' + a.status : '';
       tag.className = 'cal-appt-tag' + (a.bookedByBot ? ' bot' : '') + statusCls;
@@ -4736,7 +4816,7 @@ function renderMonth(body) {
       c.title = calBusy[ds].map(b => b.summary).join(', ');
       cell.appendChild(c);
     }
-    if (dayAppts.length > 3) {
+    if (!narrow && dayAppts.length > 3) {
       const more = document.createElement('div');
       more.className = 'cal-more';
       more.textContent = '+' + (dayAppts.length - 3) + ' more';
@@ -4773,7 +4853,7 @@ function renderWeekDay(body) {
   }
 
   const container = document.createElement('div');
-  container.className = 'cal-week';
+  container.className = 'cal-week' + (days.length === 1 ? ' single' : '');
 
   // Column header
   const header = document.createElement('div');
@@ -4858,6 +4938,12 @@ function renderWeekDay(body) {
   timeGrid.appendChild(dayCols);
   container.appendChild(timeGrid);
   body.appendChild(container);
+  // Open on the working day, not on midnight; afterwards keep wherever the user scrolled to.
+  let firstOpen = Infinity;
+  days.forEach(d => { const i = calDayInfo(toDateStr(d)); if (!i.closed && i.intervals.length) firstOpen = Math.min(firstOpen, i.intervals[0][0]); });
+  const startAt = Number.isFinite(firstOpen) ? Math.max(0, firstOpen - 45) : 8 * 60 - 45;
+  timeGrid.scrollTop = calScroll === null ? startAt : calScroll;
+  timeGrid.addEventListener('scroll', () => { calScroll = timeGrid.scrollTop; }, { passive: true });
 }
 
 // ── Appointment modal ────────────────────────────────────────────────────────

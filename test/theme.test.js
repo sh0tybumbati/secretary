@@ -37,3 +37,14 @@ test("controls follow the theme's color-scheme; the only hard-coded `color-schem
   assert.ok(/:root\[data-theme="light"\]\s*\{[^}]*color-scheme:\s*light/.test(html));
   assert.match(html, /color-scheme:\s*var\(--cs\)/);
 });
+
+test("phone CSS: touch targets are enforced, and month cells can never get a fixed minimum width", () => {
+  const css = html.slice(html.indexOf("<style>"), html.indexOf("</style>"));
+  assert.match(css, /@media \(max-width: 820px\), \(pointer: coarse\)/, "touch/narrow media block exists");
+  assert.match(css, /min-height: 40px/);
+  // a min-width on .cal-day (the month cell) once made every column 620px wide on phones
+  const bad = [...css.matchAll(/([^{}]*\.cal-day[^{}]*)\{[^}]*min-width\s*:\s*\d+px/g)].filter((m) => /(^|[\s,])\.cal-day(\s*[,{]|\s*$)/.test(m[1].trim()));
+  assert.deepEqual(bad.map((m) => m[1].trim()), [], "no fixed min-width on .cal-day");
+  assert.match(css, /\.cal-week\.single\s*\{\s*min-width:\s*0/, "the one-day view must not be forced wide");
+  assert.match(css, /\.bento-tools\s*\{\s*display:\s*flex\s*!important/, "bento tools can't depend on hover on touch screens");
+});

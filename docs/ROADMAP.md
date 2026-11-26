@@ -28,4 +28,4 @@ Suggestions agreed to be implemented. Tick items off as they ship.
 - [x] Per-conversation human-takeover toggle *(auto-resumes if you go quiet; the WhatsApp "typing…" indicator is still open — it needs verifying against Meta's current API before building)*
 - [x] Drag-to-reschedule in the calendar (notifies customer) *(mouse only for now — on touch screens use the appointment's edit window; ideas: resize a block to change a booking's length, undo toast, drag between staff columns)*
 - [x] Light theme *(Auto / Light / Dark; the landing page is still dark-only)*
-- [ ] Phone polish for the calendar week/day views and the Accounts table
+- [x] Phone polish: 40px tap targets, Accounts as cards, calendar opens on the day view with a dot month, swipe between days, grids start at opening time *(ideas: pull-to-refresh, a bottom tab bar instead of the icon rail, installable PWA)*

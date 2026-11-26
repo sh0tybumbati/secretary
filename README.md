@@ -96,6 +96,12 @@ When the bot can't answer a factual question it escalates, and the question land
   "💡 You already answered this" — one click drafts a clean KB entry from your reply (AI-tidied when a model is available) for you to edit and save.
 - Ask Boss Chat "what couldn't you answer this week?" or "add the parking answer" — it can list and resolve gaps for you.
 
+## On a phone or tablet
+
+The dashboard works on a phone (open it from the same network, or through your tunnel): the sidebar becomes an icon rail, every button and field is at least 40 px for fingers, and the Needs-you inbox, Test Customer and Settings are single-column.
+The **Calendar** opens on the day view, **swipe** left/right to change day, tap **Month** for a dot calendar (green = booked by the AI, blue = added by you, red = no-show, grey = cancelled, orange = pending) and tap a day to open it.
+**Accounts** is a list of tappable customer cards. On any screen the time grid opens at your opening hour instead of midnight. (Dragging bookings needs a mouse; on a touch screen tap a booking to edit it.)
+
 ## Calendar sync (Google, Apple, Outlook)
 
 **Settings → Calendar sync** connects Hisho to the calendar you already use — with plain iCal links, so there's no sign-in or developer account involved:
