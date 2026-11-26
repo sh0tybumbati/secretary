@@ -27,4 +27,5 @@ Suggestions agreed to be implemented. Tick items off as they ship.
 - [x] Show tool-call chips in the test chat *(also in Boss Chat; ideas: click a chip to open the booking / bento / gap it refers to)*
 - [x] Per-conversation human-takeover toggle *(auto-resumes if you go quiet; the WhatsApp "typing…" indicator is still open — it needs verifying against Meta's current API before building)*
 - [x] Drag-to-reschedule in the calendar (notifies customer) *(mouse only for now — on touch screens use the appointment's edit window; ideas: resize a block to change a booking's length, undo toast, drag between staff columns)*
-- [ ] Light theme *(mobile layout done: icon-rail sidebar, single-column settings, wrapping calendar toolbar — still to polish: calendar week/day views and the accounts table on phones)*
+- [x] Light theme *(Auto / Light / Dark; the landing page is still dark-only)*
+- [ ] Phone polish for the calendar week/day views and the Accounts table

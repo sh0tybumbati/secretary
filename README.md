@@ -96,6 +96,12 @@ When the bot can't answer a factual question it escalates, and the question land
   "💡 You already answered this" — one click drafts a clean KB entry from your reply (AI-tidied when a model is available) for you to edit and save.
 - Ask Boss Chat "what couldn't you answer this week?" or "add the parking answer" — it can list and resolve gaps for you.
 
+## Light & dark themes
+
+**Settings → Appearance** (or the ◐ button under the logo, or Ctrl/⌘ K → "Switch theme") picks **Auto**, **Light** or **Dark**. Auto follows your device's setting and
+changes with it. The choice is remembered in this browser and applied before the page paints, so there's no flash. Both themes were checked
+against WCAG contrast guidelines for body text.
+
 ## Drag to reschedule
 
 In the **Calendar**, drag an appointment to a new day (month view) or a new day *and time* (week/day views — a dashed ghost shows where it will land,

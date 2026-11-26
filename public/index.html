@@ -2,6 +2,17 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<script>
+  // Apply the saved theme before anything paints (Auto follows the device).
+  (function () {
+    try {
+      var pref = localStorage.getItem('hisho-theme') || 'auto';
+      var light = pref === 'light' || (pref === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches);
+      document.documentElement.dataset.theme = light ? 'light' : 'dark';
+      document.documentElement.dataset.themePref = pref;
+    } catch (e) { document.documentElement.dataset.theme = 'dark'; }
+  })();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Hisho 秘書 — Admin</title>
 <link rel="icon" type="image/png" href="/icon.png">
@@ -15,7 +26,7 @@
     --raised: #1a2235;
     --border: #1e2d45;
     --border-bright: #2d4060;
-    --accent: #3b82f6;
+    --accent: #4d8ef7;
     --accent-glow: rgba(59,130,246,0.15);
     --accent-dim: rgba(59,130,246,0.08);
     --green: #10b981;
@@ -24,10 +35,33 @@
     --orange-glow: rgba(245,158,11,0.12);
     --red: #ef4444;
     --text: #e2e8f0;
-    --text-muted: #64748b;
+    --text-muted: #7b8aa1;
     --text-dim: #94a3b8;
     --mono: 'JetBrains Mono', monospace;
     --sans: 'Syne', sans-serif;
+    --on-orange: #000;
+    --accent-solid: #2563eb;   /* fills that carry white text need more depth than the text-friendly --accent */
+    --green-solid: #047857;
+    --card-ok-bg: #0d2b1a;
+    --demo-bar-bg: linear-gradient(90deg, #3b1f3a, #1e2d45);
+    --hatch: rgba(148,163,184,.07);
+    --cs: dark;
+    color-scheme: dark;
+  }
+  :root[data-theme="light"] {
+    --void: #eef2f7; --deep: #f8fafc; --surface: #ffffff; --raised: #f1f5f9;
+    --border: #dbe3ee; --border-bright: #c2cfe0;
+    --accent: #1d4ed8; --accent-solid: #1d4ed8; --accent-glow: rgba(29,78,216,0.16); --accent-dim: rgba(29,78,216,0.08);
+    --green: #065f46; --green-glow: rgba(4,120,87,0.12);
+    --orange: #9a4a08; --orange-glow: rgba(217,119,6,0.14);
+    --red: #991b1b;
+    --text: #0f172a; --text-muted: #4b5b70; --text-dim: #3d4c61;
+    --on-orange: #fff;
+    --card-ok-bg: #ecfdf5;
+    --demo-bar-bg: linear-gradient(90deg, #fde7f1, #dbeafe);
+    --hatch: rgba(100,116,139,.13);
+    --cs: light;
+    color-scheme: light;
   }
 
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -122,7 +156,7 @@
     gap: 2px;
     overflow-y: auto;
   }
-  .nav-group { font-family: var(--mono); font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--text-muted); opacity: .75; padding: 14px 12px 4px; }
+  .nav-group { font-family: var(--mono); font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--text-muted); padding: 14px 12px 4px; }
   .nav-group:first-child { padding-top: 6px; }
   .nav-spacer { flex: 1; min-height: 12px; }
 
@@ -174,7 +208,7 @@
   .nav-badge {
     margin-left: auto;
     background: var(--orange);
-    color: #000;
+    color: var(--on-orange);
     font-size: 10px;
     font-weight: 700;
     padding: 1px 6px;
@@ -450,7 +484,7 @@
   }
 
   .bubble.user {
-    background: var(--accent);
+    background: var(--accent-solid);
     color: #fff;
     border-bottom-right-radius: 4px;
     box-shadow: 0 2px 12px rgba(59,130,246,0.25);
@@ -534,7 +568,7 @@
   .chat-textarea::placeholder { color: var(--text-muted); }
 
   #send-btn {
-    background: var(--accent);
+    background: var(--accent-solid);
     border: none;
     color: #fff;
     padding: 8px 18px;
@@ -674,7 +708,7 @@
   }
 
   #save-btn {
-    background: var(--accent);
+    background: var(--accent-solid);
     border: none;
     color: #fff;
     padding: 11px 28px;
@@ -733,7 +767,7 @@
   }
   .reply-form-actions { display:flex;gap:8px; }
   .btn-send-reply {
-    background:var(--orange);border:none;color:#000;font-weight:700;
+    background:var(--orange);border:none;color:var(--on-orange);font-weight:700;
     padding:6px 16px;border-radius:6px;cursor:pointer;font-size:12px;font-family:var(--sans);
     transition:opacity 0.15s;
   }
@@ -787,7 +821,7 @@
   }
   .answer-form-actions { display:flex;gap:8px }
   .btn-save-answer {
-    background:var(--green);border:none;color:#fff;
+    background:var(--green-solid);border:none;color:#fff;
     padding:6px 16px;border-radius:6px;cursor:pointer;font-size:12px;font-weight:600;font-family:var(--sans);
   }
   .btn-cancel-answer {
@@ -826,9 +860,9 @@
     transition:all 0.15s; border-right:1px solid var(--border);
   }
   .cal-view-btn:last-child { border-right:none; }
-  .cal-view-btn.active { background:var(--accent); color:#fff; }
+  .cal-view-btn.active { background:var(--accent-solid); color:#fff; }
   .cal-add-btn {
-    background:var(--accent); border:none; color:#fff; padding:6px 16px;
+    background:var(--accent-solid); border:none; color:#fff; padding:6px 16px;
     border-radius:7px; cursor:pointer; font-size:13px; font-family:var(--sans);
     font-weight:600; white-space:nowrap; transition:opacity 0.15s;
   }
@@ -854,7 +888,7 @@
   .cal-day:hover { background:var(--raised); }
   .cal-day.other-month .cal-day-num { color:var(--text-muted); opacity:0.4; }
   .cal-day.today .cal-day-num {
-    background:var(--accent); color:#fff; border-radius:50%;
+    background:var(--accent-solid); color:#fff; border-radius:50%;
     width:22px; height:22px; display:flex; align-items:center; justify-content:center;
   }
   .cal-day-num { font-size:12px; font-weight:600; margin-bottom:4px; width:22px; height:22px;
@@ -869,7 +903,7 @@
   .cal-appt-tag.bot { border-color:var(--green); background:var(--green-glow); }
   .cal-appt-tag.completed { border-color:var(--green); background:var(--green-glow); opacity:0.75; }
   .cal-appt-tag.no-show { border-color:var(--red); background:rgba(239,68,68,0.08); }
-  .cal-appt-tag.cancelled { border-color:var(--border); opacity:0.35; }
+  .cal-appt-tag.cancelled { border-color:var(--border); opacity:0.6; text-decoration: line-through; }
   .cal-time-appt.completed { border-color:var(--green); background:var(--green-glow); opacity:0.75; }
   .cal-time-appt.no-show { border-color:var(--red); background:rgba(239,68,68,0.08); }
   .cal-time-appt.cancelled { border-color:var(--border); opacity:0.35; }
@@ -898,7 +932,7 @@
   .cal-week-col-head .dow { color:var(--text-muted); font-family:var(--mono); font-size:10px; display:block; }
   .cal-week-col-head .dnum { font-size:18px; font-weight:700; }
   .cal-week-col-head.today .dnum {
-    background:var(--accent); color:#fff; border-radius:50%;
+    background:var(--accent-solid); color:#fff; border-radius:50%;
     width:32px; height:32px; display:inline-flex; align-items:center; justify-content:center;
   }
   .cal-time-grid { display:flex; flex:1; overflow-y:auto; }
@@ -958,7 +992,7 @@
   .modal-field input:focus, .modal-field textarea:focus { border-color:var(--accent); }
   .modal-actions { display:flex; gap:8px; margin-top:20px; }
   .btn-modal-save {
-    flex:1; background:var(--accent); border:none; color:#fff; padding:9px;
+    flex:1; background:var(--accent-solid); border:none; color:#fff; padding:9px;
     border-radius:7px; cursor:pointer; font-size:13px; font-weight:600; font-family:var(--sans);
   }
   .btn-modal-delete {
@@ -1009,7 +1043,7 @@
   }
   .accounts-filter input[type=date]:focus { border-color:var(--accent); }
   .btn-filter {
-    background:var(--accent); border:none; color:#fff; padding:7px 16px; border-radius:7px;
+    background:var(--accent-solid); border:none; color:#fff; padding:7px 16px; border-radius:7px;
     cursor:pointer; font-size:12px; font-weight:600; font-family:var(--sans); transition:opacity 0.15s;
   }
   .btn-filter:hover { opacity:0.85; }
@@ -1102,7 +1136,7 @@
 
   /* ── Booking confirm card (simulate view) ───────────────────────────────── */
   .booking-confirm-card {
-    background:#0d2b1a; border:1px solid var(--green); border-radius:10px;
+    background:var(--card-ok-bg); border:1px solid var(--green); border-radius:10px;
     padding:12px 14px; margin:6px 0 6px 32px; font-size:13px; animation:fadeIn 0.2s ease;
   }
   .bcc-header { color:var(--green); font-weight:600; margin-bottom:8px; font-size:13px; }
@@ -1220,7 +1254,7 @@
     background: var(--raised); color: var(--text-dim); transition: all 0.15s;
   }
   .tut-btn:hover { color: var(--text); border-color: var(--text-muted); }
-  .tut-btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .tut-btn.primary { background: var(--accent-solid); border-color: var(--accent); color: #fff; }
   .tut-btn.primary:hover { filter: brightness(1.1); }
   .tut-btn:disabled { opacity: 0.4; cursor: default; }
   .tut-btn.ghost { background: none; border-color: transparent; color: var(--text-muted); }
@@ -1231,7 +1265,7 @@
   .bento-ask { display: flex; gap: 8px; margin-bottom: 16px; }
   .bento-ask input { flex: 1; background: var(--raised); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; color: var(--text); font-size: 13px; font-family: var(--sans); }
   .bento-ask input:focus { outline: none; border-color: var(--accent); }
-  .bento-ask button, .bento-add-btn { background: var(--accent); border: none; color: #fff; padding: 9px 18px; border-radius: 8px; cursor: pointer; font-size: 12px; font-weight: 600; font-family: var(--sans); }
+  .bento-ask button, .bento-add-btn { background: var(--accent-solid); border: none; color: #fff; padding: 9px 18px; border-radius: 8px; cursor: pointer; font-size: 12px; font-weight: 600; font-family: var(--sans); }
   .bento-ask button:disabled { opacity: .5; cursor: wait; }
   .bento-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
   .bento-sug { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
@@ -1293,7 +1327,7 @@
   @media (max-width: 900px) { .sch-grid { grid-template-columns: 1fr; } }
   .sch-sub { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); font-family: var(--mono); margin-bottom: 8px; }
   .sch-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
-  .sch-row input[type=time], .sch-row input[type=date], .sch-row input[type=text], .sch-row input[type=number], #sch-ah-mode, #sch-ah-msg { background: var(--raised); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; color: var(--text); font-size: 12px; font-family: var(--sans); color-scheme: dark; }
+  .sch-row input[type=time], .sch-row input[type=date], .sch-row input[type=text], .sch-row input[type=number], #sch-ah-mode, #sch-ah-msg { background: var(--raised); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; color: var(--text); font-size: 12px; font-family: var(--sans); color-scheme: var(--cs); }
   #sch-ah-mode, #sch-ah-msg { width: 100%; }
   .sch-row input[type=text] { flex: 1; min-width: 120px; }
   .sch-row input[type=time] { width: 104px; padding: 6px 6px; }
@@ -1324,11 +1358,14 @@
   .wa-list-head { color: var(--accent); font-weight: 700; font-size: 12px; text-align: center; padding: 2px 0 4px; }
 
   /* ── Demo mode ── */
-  #demo-bar { position: fixed; top: 0; left: 0; right: 0; height: 38px; z-index: 2000; display: none; align-items: center; gap: 14px; padding: 0 16px; background: linear-gradient(90deg, #3b1f3a, #1e2d45); border-bottom: 1px solid var(--accent); color: var(--text); font-size: 12px; }
+  #demo-bar { position: fixed; top: 0; left: 0; right: 0; height: 38px; z-index: 2000; display: none; align-items: center; gap: 14px; padding: 0 16px; background: var(--demo-bar-bg); border-bottom: 1px solid var(--accent); color: var(--text); font-size: 12px; }
   #demo-bar b { color: #f9a8d4; }
+  :root[data-theme="light"] #demo-bar b { color: #be185d; }
+  :root[data-theme="light"] #demo-bar a, :root[data-theme="light"] #demo-bar button { background: rgba(15,23,42,.06); border-color: rgba(15,23,42,.18); }
+  :root[data-theme="light"] #demo-bar a.cta { background: var(--accent-solid); color: #fff; border-color: var(--accent); }
   #demo-bar .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #demo-bar a, #demo-bar button { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); color: var(--text); border-radius: 6px; padding: 4px 10px; font-size: 11px; font-family: var(--sans); cursor: pointer; text-decoration: none; white-space: nowrap; }
-  #demo-bar a.cta { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  #demo-bar a.cta { background: var(--accent-solid); border-color: var(--accent); color: #fff; font-weight: 600; }
   #demo-bar a:hover, #demo-bar button:hover { filter: brightness(1.2); }
   body.demo { height: calc(100vh - 38px); margin-top: 38px; }
   body.demo #demo-bar { display: flex; }
@@ -1400,7 +1437,7 @@
   .setup-name { font-size: 13.5px; font-weight: 600; }
   .setup-name em { font-style: normal; font-weight: 400; font-size: 10px; color: var(--text-muted); font-family: var(--mono); margin-left: 6px; text-transform: uppercase; letter-spacing: .06em; }
   .setup-desc { font-size: 12px; color: var(--text-muted); margin-top: 2px; line-height: 1.45; }
-  .setup-go { margin-top: 7px; background: var(--accent); color: #fff; border: none; border-radius: 7px; padding: 5px 12px; font-size: 12px; font-weight: 600; cursor: pointer; font-family: var(--sans); }
+  .setup-go { margin-top: 7px; background: var(--accent-solid); color: #fff; border: none; border-radius: 7px; padding: 5px 12px; font-size: 12px; font-weight: 600; cursor: pointer; font-family: var(--sans); }
   .setup-go.quiet { background: var(--raised); color: var(--text); border: 1px solid var(--border); }
   .setup-go:hover { filter: brightness(1.12); }
   .setup-mini { display: flex; align-items: center; gap: 12px; margin: 10px 24px 0; font-size: 12px; color: var(--text-muted); flex-shrink: 0; }
@@ -1456,9 +1493,9 @@
   .dragging { opacity: .35; }
   .cal-time-appt.compact { display: flex; align-items: center; gap: 7px; white-space: nowrap; overflow: hidden; padding-top: 0; padding-bottom: 0; }
   .cal-time-appt.compact .appt-name, .cal-time-appt.compact .appt-svc { margin: 0; overflow: hidden; text-overflow: ellipsis; }
-  .cal-day.closed { background: repeating-linear-gradient(135deg, transparent 0 7px, rgba(148,163,184,.05) 7px 14px); }
+  .cal-day.closed { background: repeating-linear-gradient(135deg, transparent 0 7px, var(--hatch) 7px 14px); }
   .cal-day.closed .cal-day-num { opacity: .6; }
-  .cal-closed-band { position: absolute; left: 0; right: 0; background: repeating-linear-gradient(135deg, rgba(148,163,184,.05) 0 7px, rgba(148,163,184,.1) 7px 14px); pointer-events: none; }
+  .cal-closed-band { position: absolute; left: 0; right: 0; background: repeating-linear-gradient(135deg, var(--hatch) 0 7px, transparent 7px 14px); pointer-events: none; }
   .cal-day-col { position: relative; }
   #cal-body.is-dragging .cal-appt-tag:not(.dragging), #cal-body.is-dragging .cal-time-appt:not(.dragging) { pointer-events: none; }   /* so drops land on the cell/column, not on a neighbour */
   .cal-day.drop-over { background: var(--accent-dim); outline: 2px dashed var(--accent); outline-offset: -3px; }
@@ -1476,9 +1513,19 @@
   .move-modal textarea { width: 100%; background: var(--raised); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; color: var(--text); font-family: var(--sans); font-size: 12.5px; resize: vertical; }
   .move-hint { font-size: 11px; color: var(--text-muted); margin: 4px 0 2px; }
   .move-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
-  .move-go { background: var(--accent); color: #fff; border: none; border-radius: 8px; padding: 8px 20px; font-weight: 600; font-size: 13px; cursor: pointer; font-family: var(--sans); }
-  .move-go.warn { background: var(--orange); color: #1a1100; }
+  .move-go { background: var(--accent-solid); color: #fff; border: none; border-radius: 8px; padding: 8px 20px; font-weight: 600; font-size: 13px; cursor: pointer; font-family: var(--sans); }
+  .move-go.warn { background: var(--orange); color: var(--on-orange); }
   .move-go:disabled { opacity: .6; cursor: wait; }
+
+  /* ── Theme controls ── */
+  .theme-btn { margin-left: auto; background: none; border: 1px solid transparent; color: var(--text-muted); border-radius: 6px; width: 24px; height: 22px; font-size: 13px; line-height: 1; cursor: pointer; padding: 0; }
+  .theme-btn:hover { border-color: var(--border-bright); color: var(--text); }
+  .theme-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; background: var(--raised); }
+  .theme-seg button { background: none; border: none; color: var(--text-muted); padding: 8px 18px; font-size: 13px; font-weight: 600; font-family: var(--sans); cursor: pointer; border-right: 1px solid var(--border); }
+  .theme-seg button:last-child { border-right: none; }
+  .theme-seg button:hover { color: var(--text); }
+  .theme-seg button[aria-checked="true"] { background: var(--accent-solid); color: #fff; }
+  @media (max-width: 820px) { .theme-btn { display: none; } }
 </style>
 </head>
 <body>
@@ -1504,6 +1551,7 @@
     <div class="status-row" data-help="Connection status: 'live' means WhatsApp is connected and customers can reach the bot; 'local' means it's running on your machine for the Test Customer only.">
       <div class="status-dot"></div>
       <span id="status-text">running</span>
+      <button class="theme-btn" id="theme-btn" onclick="cycleTheme()" aria-label="Theme: Auto. Press to change" title="Theme: Auto">◐</button>
     </div>
   </div>
   <div class="sidebar-nav">
@@ -1702,6 +1750,16 @@
           </div>
         </div>
 
+        <div class="settings-section full" id="appearance-section">
+          <div class="section-label">Appearance</div>
+          <div class="theme-seg" role="radiogroup" aria-label="Theme">
+            <button role="radio" data-theme-pref="auto" onclick="setTheme('auto')">🖥 Auto</button>
+            <button role="radio" data-theme-pref="light" onclick="setTheme('light')">☀️ Light</button>
+            <button role="radio" data-theme-pref="dark" onclick="setTheme('dark')">🌙 Dark</button>
+          </div>
+          <div class="field-hint" style="margin-top:8px">Auto follows your device's light/dark setting. Saved in this browser.</div>
+        </div>
+
         <div class="settings-section full">
           <div class="section-label">Automation</div>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px;align-items:start">
@@ -1784,7 +1842,7 @@
               </div>
               <div class="field">
                 <label>Send at</label>
-                <input type="time" id="s-DIGEST_TIME" value="08:00" style="color-scheme:dark">
+                <input type="time" id="s-DIGEST_TIME" value="08:00" style="color-scheme:var(--cs)">
                 <div class="field-hint">Your computer's local time</div>
               </div>
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
@@ -1962,7 +2020,7 @@
     <div class="chat-footer">
       <div class="chat-input-wrap">
         <textarea id="preview-input" class="chat-textarea" rows="1" placeholder="Type as a customer…" onkeydown="handlePreviewKey(event)" data-help="Pretend you're a customer and type a message. The bot replies just like it would on WhatsApp — a safe way to test it."></textarea>
-        <button id="preview-send-btn" onclick="sendPreviewMessage()" style="background:var(--green);border:none;color:#fff;padding:8px 18px;border-radius:8px;cursor:pointer;font-family:var(--sans);font-size:13px;font-weight:600;transition:all 0.15s;white-space:nowrap;flex-shrink:0">Send</button>
+        <button id="preview-send-btn" onclick="sendPreviewMessage()" style="background:var(--green-solid);border:none;color:#fff;padding:8px 18px;border-radius:8px;cursor:pointer;font-family:var(--sans);font-size:13px;font-weight:600;transition:all 0.15s;white-space:nowrap;flex-shrink:0">Send</button>
       </div>
     </div>
   </div>
@@ -1991,7 +2049,7 @@
       <div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px 22px;max-width:820px;display:flex;flex-direction:column;gap:12px">
         <div style="display:flex;align-items:center;justify-content:space-between">
           <div class="section-label" style="margin-bottom:0">Knowledge Base Content</div>
-          <button id="save-kb-btn" onclick="saveKB()" data-help="Save the knowledge base. The bot uses this text to answer customer questions from now on." style="background:var(--accent);border:none;color:#fff;padding:7px 18px;border-radius:7px;cursor:pointer;font-family:var(--sans);font-size:13px;font-weight:600">Save</button>
+          <button id="save-kb-btn" onclick="saveKB()" data-help="Save the knowledge base. The bot uses this text to answer customer questions from now on." style="background:var(--accent-solid);border:none;color:#fff;padding:7px 18px;border-radius:7px;cursor:pointer;font-family:var(--sans);font-size:13px;font-weight:600">Save</button>
         </div>
         <textarea id="kb-content" placeholder="Write what the bot should know. Use plain language — Q&A format works well:
 
@@ -2247,7 +2305,7 @@ Please cancel at least 24 hours in advance." style="background:var(--void);borde
           <textarea id="broadcast-msg" rows="5" placeholder="Hi! Just a heads-up that we'll be closed on Monday…" data-help="The message that will be sent to your selected customers. Write it once — everyone receives the same text."></textarea>
         </div>
         <div style="display:flex;align-items:center;gap:14px">
-          <button onclick="sendBroadcast()" style="background:var(--accent);border:none;color:#fff;padding:9px 22px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:600;font-family:var(--sans);transition:opacity 0.15s" onmouseover="this.style.opacity='.85'" onmouseout="this.style.opacity='1'">Send Broadcast</button>
+          <button onclick="sendBroadcast()" style="background:var(--accent-solid);border:none;color:#fff;padding:9px 22px;border-radius:7px;cursor:pointer;font-size:13px;font-weight:600;font-family:var(--sans);transition:opacity 0.15s" onmouseover="this.style.opacity='.85'" onmouseout="this.style.opacity='1'">Send Broadcast</button>
           <span id="broadcast-result" style="font-size:12px;color:var(--text-muted);font-family:var(--mono)"></span>
         </div>
       </div>
@@ -3281,6 +3339,7 @@ const PAL_ACTIONS = () => [
   { id: 'a:digest', title: "Preview today's digest", icon: '☀️', kw: 'morning summary owner', run: () => { goSetup('settings', '#digest-preview'); setTimeout(previewDigest, 700); } },
   { id: 'a:csv', title: 'Export calendar to CSV', icon: '⬇️', kw: 'download appointments backup', run: () => { switchView('calendar', navBtnFor('calendar')); loadCalendarAppointments().then(exportCalendarCSV); } },
   { id: 'a:reset-chat', title: 'Reset the test chat', icon: '🧹', kw: 'clear start over customer', run: () => { switchView('preview', navBtnFor('preview')); resetPreview(); } },
+  { id: 'a:theme', title: 'Switch theme (auto / light / dark)', icon: '🌓', kw: 'dark mode light mode appearance colours', run: () => cycleTheme() },
   { id: 'a:checklist', title: 'Show the setup checklist', icon: '✅', kw: 'getting started onboarding', run: () => { showSetup(); switchView('activity', navBtnFor('activity')); } },
   { id: 'a:tour', title: 'Start the guided tour', icon: '🎓', kw: 'tutorial help walkthrough', run: () => setHelpMode('tutorial') },
   ...(document.body.classList.contains('demo') ? [{ id: 'a:reset-demo', title: 'Reset the demo', icon: '↺', kw: 'restore sample data', run: () => resetDemo() }] : []),
@@ -3478,6 +3537,29 @@ async function pollOwnerMessages() {
 }
 setInterval(pollOwnerMessages, 2500);
 
+
+// ── Theme (Auto / Light / Dark) ─────────────────────────────────────────────
+const THEME_LABEL = { auto: 'Auto', light: 'Light', dark: 'Dark' };
+const THEME_GLYPH = { auto: '◐', light: '☀', dark: '☾' };
+function themePref() { try { return localStorage.getItem('hisho-theme') || 'auto'; } catch (_) { return 'auto'; } }
+function applyTheme(pref) {
+  const light = pref === 'light' || (pref === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
+  document.documentElement.dataset.theme = light ? 'light' : 'dark';
+  document.documentElement.dataset.themePref = pref;
+  const btn = document.getElementById('theme-btn');
+  if (btn) { btn.textContent = THEME_GLYPH[pref]; btn.title = 'Theme: ' + THEME_LABEL[pref]; btn.setAttribute('aria-label', 'Theme: ' + THEME_LABEL[pref] + '. Press to change'); }
+  document.querySelectorAll('[data-theme-pref]').forEach(b => b.setAttribute('aria-checked', b.dataset.themePref === pref ? 'true' : 'false'));
+}
+function setTheme(pref) { try { localStorage.setItem('hisho-theme', pref); } catch (_) {} applyTheme(pref); }
+function cycleTheme() {
+  const order = ['auto', 'light', 'dark'];
+  const next = order[(order.indexOf(themePref()) + 1) % order.length];
+  setTheme(next);
+  toast('Theme: ' + THEME_LABEL[next]);
+}
+applyTheme(themePref());
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (themePref() === 'auto') applyTheme('auto'); });
+
 function escHtml(str) {
   return String(str)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -3513,7 +3595,7 @@ function addPreviewBubble(text, role, escalated, actions) {
   wrap.className = `bubble-wrap ${role === 'customer' ? 'user' : 'bot'}`;
   const bubble = document.createElement('div');
   bubble.className = `bubble ${role === 'customer' ? 'user' : 'bot'}`;
-  if (role === 'customer') bubble.style.background = 'var(--green)';
+  if (role === 'customer') bubble.style.background = 'var(--green-solid)';
   bubble.textContent = text;
   const chips = role === 'bot' ? actionChips(actions) : null;
   if (chips) wrap.appendChild(chips);          // what it did comes first, then what it said
