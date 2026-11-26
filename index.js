@@ -24,6 +24,7 @@ const { summarizeActions } = require("./action-summary");
 const setup = require("./setup");
 const { searchEntities } = require("./search");
 const takeover = require("./takeover");
+const moveLib = require("./move");
 const demoSeed = require("./demo/seed");
 const demoSandbox = require("./demo/sandbox");
 const demoBrain = require("./demo/brain");
@@ -766,6 +767,59 @@ app.delete("/admin/appointments/:id", (req, res) => {
   list.splice(idx, 1);
   saveAppointments(list);
   res.json({ ok: true });
+});
+
+// ── Move an appointment (drag-to-reschedule) ──────────────────────────────────
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/, TIME_RE = /^([01]?\d|2[0-3]):[0-5]\d$/;
+const normTime = (t) => String(t).padStart(5, "0");
+
+function moveTarget(req, res) {
+  const date = String(req.query.date ?? req.body?.date ?? ""), time = String(req.query.time ?? req.body?.time ?? "");
+  if (!DATE_RE.test(date) || !TIME_RE.test(time)) { res.status(400).json({ error: "date (YYYY-MM-DD) and time (HH:MM) required" }); return null; }
+  const list = loadAppointments();
+  const appt = list.find((a) => a.id === req.params.id);
+  if (!appt) { res.status(404).json({ error: "not found" }); return null; }
+  if (["cancelled", "no-show"].includes(appt.status)) { res.status(400).json({ error: `A ${appt.status} appointment can't be moved` }); return null; }
+  return { list, appt, to: { date, time: normTime(time) } };
+}
+
+// What a drop would do: warnings (closed, clash…) and the note we'd offer to send the customer.
+app.get("/admin/appointments/:id/move-check", (req, res) => {
+  const t = moveTarget(req, res); if (!t) return;
+  const check = moveLib.checkMove(getSchedule(), t.list, t.appt, t.to, parseInt(process.env.SLOT_MINUTES || "30", 10));
+  const realCustomer = !!t.appt.phone && t.appt.phone !== PREVIEW_PHONE;
+  res.json({
+    unchanged: moveLib.sameSlot(t.appt, t.to),
+    warnings: check.warnings,
+    message: moveLib.moveMessage(t.appt, t.to),
+    canNotify: realCustomer,
+    delivery: whatsappReady() ? "whatsapp" : "log-only",
+    appointment: { id: t.appt.id, customerName: t.appt.customerName, service: t.appt.service, date: t.appt.date, time: t.appt.time },
+  });
+});
+
+app.post("/admin/appointments/:id/move", async (req, res) => {
+  const t = moveTarget(req, res); if (!t) return;
+  if (moveLib.sameSlot(t.appt, t.to)) return res.json({ ok: true, unchanged: true, appointment: t.appt });
+  const idx = t.list.findIndex((a) => a.id === t.appt.id);
+  const before = { date: t.appt.date, time: t.appt.time };
+  t.list[idx] = reminders.resetReminderState({ ...t.appt, ...t.to });      // new time → reminders start over, confirmation cleared
+  saveAppointments(t.list);
+  logActivity({ type: "appointment-moved", phone: t.appt.phone, apptId: t.appt.id, from: before, to: t.to });
+
+  let notified = false, notifyError = null;
+  const message = String(req.body?.message || "").trim();
+  if (req.body?.notify && message && t.appt.phone && t.appt.phone !== PREVIEW_PHONE) {
+    try {
+      await sendWhatsApp(t.appt.phone, message);                           // no-op (returns text) when WhatsApp isn't connected
+      getSession(t.appt.phone).history.push({ role: "assistant", content: message });
+      appendChatLog(t.appt.phone, "assistant", message, { by: "owner" });
+      logActivity({ type: "owner-reply", phone: t.appt.phone, reply: message });
+      touchTakeover(t.appt.phone);
+      notified = true;
+    } catch (err) { notifyError = err.message; }
+  }
+  res.json({ ok: true, appointment: t.list[idx], notified, notifyError, delivery: whatsappReady() ? "whatsapp" : "log-only" });
 });
 
 // ── Accounts / Cashflow / Payments ────────────────────────────────────────────

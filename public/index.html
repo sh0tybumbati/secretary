@@ -1449,6 +1449,36 @@
   .preview-note { align-self: center; max-width: 80%; text-align: center; font-size: 12px; color: var(--orange); background: var(--orange-glow); border: 1px solid rgba(245,158,11,.35); border-radius: 10px; padding: 8px 14px; margin: 6px auto; }
   .owner-tag { font-family: var(--mono); font-size: 10px; color: var(--accent); margin: 0 0 3px 4px; }
   .bubble.bot.owner { border: 1px solid var(--accent-glow); background: var(--accent-dim); }
+
+  /* ── Calendar: drag to reschedule ── */
+  .cal-appt-tag.draggable, .cal-time-appt.draggable { cursor: grab; }
+  .cal-appt-tag.draggable:active, .cal-time-appt.draggable:active { cursor: grabbing; }
+  .dragging { opacity: .35; }
+  .cal-time-appt.compact { display: flex; align-items: center; gap: 7px; white-space: nowrap; overflow: hidden; padding-top: 0; padding-bottom: 0; }
+  .cal-time-appt.compact .appt-name, .cal-time-appt.compact .appt-svc { margin: 0; overflow: hidden; text-overflow: ellipsis; }
+  .cal-day.closed { background: repeating-linear-gradient(135deg, transparent 0 7px, rgba(148,163,184,.05) 7px 14px); }
+  .cal-day.closed .cal-day-num { opacity: .6; }
+  .cal-closed-band { position: absolute; left: 0; right: 0; background: repeating-linear-gradient(135deg, rgba(148,163,184,.05) 0 7px, rgba(148,163,184,.1) 7px 14px); pointer-events: none; }
+  .cal-day-col { position: relative; }
+  #cal-body.is-dragging .cal-appt-tag:not(.dragging), #cal-body.is-dragging .cal-time-appt:not(.dragging) { pointer-events: none; }   /* so drops land on the cell/column, not on a neighbour */
+  .cal-day.drop-over { background: var(--accent-dim); outline: 2px dashed var(--accent); outline-offset: -3px; }
+  .cal-day-col.drop-over { background: rgba(59,130,246,.05); }
+  .cal-drop-ghost { position: absolute; left: 3px; right: 3px; height: 26px; border-radius: 6px; border: 2px dashed var(--accent); background: var(--accent-glow); color: var(--accent); font-family: var(--mono); font-size: 11px; padding: 3px 7px; pointer-events: none; z-index: 5; }
+  .move-overlay { position: fixed; inset: 0; z-index: 9750; background: rgba(4,7,14,.66); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .move-modal { width: 100%; max-width: 440px; background: var(--surface); border: 1px solid var(--border-bright); border-radius: 14px; padding: 20px 22px; box-shadow: 0 24px 70px rgba(0,0,0,.65); }
+  .move-title { font-weight: 700; font-size: 16px; }
+  .move-who { color: var(--text-muted); font-size: 13px; margin: 2px 0 12px; }
+  .move-arrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-family: var(--mono); font-size: 12.5px; background: var(--raised); border-radius: 9px; padding: 10px 12px; margin-bottom: 10px; }
+  .move-arrow b { color: var(--text-muted); } .move-arrow .new { color: var(--accent); font-weight: 600; }
+  .move-warn { list-style: none; margin: 0 0 10px; padding: 9px 12px; border-radius: 9px; background: var(--orange-glow); border: 1px solid rgba(245,158,11,.4); font-size: 12.5px; color: var(--orange); }
+  .move-warn li + li { margin-top: 4px; }
+  .move-notify { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; cursor: pointer; margin: 4px 0 6px; }
+  .move-modal textarea { width: 100%; background: var(--raised); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; color: var(--text); font-family: var(--sans); font-size: 12.5px; resize: vertical; }
+  .move-hint { font-size: 11px; color: var(--text-muted); margin: 4px 0 2px; }
+  .move-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+  .move-go { background: var(--accent); color: #fff; border: none; border-radius: 8px; padding: 8px 20px; font-weight: 600; font-size: 13px; cursor: pointer; font-family: var(--sans); }
+  .move-go.warn { background: var(--orange); color: #1a1100; }
+  .move-go:disabled { opacity: .6; cursor: wait; }
 </style>
 </head>
 <body>
@@ -4059,12 +4089,127 @@ let calDate = new Date();
 let appointments = [];
 let editingApptId = null;
 
+let calSchedule = null;
 async function loadCalendarAppointments() {
   try {
     const res = await fetch('/admin/appointments');
     appointments = await res.json();
   } catch(e) { appointments = []; }
+  try { calSchedule = (await fetch('/admin/schedule').then(r => r.json())).schedule; } catch (e) { calSchedule = null; }
   renderCalendar();
+}
+
+// Opening hours for a date, as the schedule defines them (holidays win over weekly hours).
+function calDayInfo(ds) {
+  if (!calSchedule) return { closed: false, intervals: [[0, 1440]] };
+  const hol = (calSchedule.holidays || []).find(x => ds >= x.from && ds <= x.to);
+  const toMin = t => { const [a, b] = t.split(':'); return +a * 60 + (+b || 0); };
+  if (hol) return hol.hours && hol.hours.length ? { closed: false, holiday: hol.name, intervals: hol.hours.map(([a, b]) => [toMin(a), toMin(b)]) } : { closed: true, reason: hol.name, intervals: [] };
+  const key = ['sun','mon','tue','wed','thu','fri','sat'][new Date(ds + 'T00:00:00').getDay()];
+  const iv = ((calSchedule.weekly || {})[key] || []).map(([a, b]) => [toMin(a), toMin(b)]);
+  return iv.length ? { closed: false, intervals: iv } : { closed: true, reason: 'Closed', intervals: [] };
+}
+function calApptMinutes(a) {
+  const sv = calSchedule && (calSchedule.services || []).find(x => x.name.toLowerCase() === String(a.service || '').toLowerCase());
+  return sv ? sv.minutes : 30;
+}
+
+// ── Drag to reschedule ──
+let calDrag = null;   // { id, grab } while an appointment is being dragged
+function calMakeDraggable(el, a) {
+  if (['cancelled', 'no-show'].includes(a.status)) return;
+  el.draggable = true;
+  el.classList.add('draggable');
+  el.addEventListener('dragstart', e => {
+    calDrag = { id: a.id, grab: e.clientY - el.getBoundingClientRect().top };
+    e.dataTransfer.effectAllowed = 'move';
+    try { e.dataTransfer.setData('text/plain', a.id); } catch (_) {}
+    setTimeout(() => el.classList.add('dragging'), 0);
+    document.getElementById('cal-body').classList.add('is-dragging');
+  });
+  el.addEventListener('dragend', () => {
+    calDrag = null; el.classList.remove('dragging');
+    document.getElementById('cal-body').classList.remove('is-dragging');
+    document.querySelectorAll('.drop-over').forEach(n => n.classList.remove('drop-over'));
+    document.querySelectorAll('.cal-drop-ghost').forEach(n => n.remove());
+  });
+}
+const calSnap = min => Math.max(0, Math.min(23 * 60 + 45, Math.round(min / 15) * 15));
+const calHHMM = min => String(Math.floor(min / 60)).padStart(2, '0') + ':' + String(min % 60).padStart(2, '0');
+
+function calDropZone(el, ds, withTime) {
+  el.addEventListener('dragover', e => {
+    if (!calDrag) return;
+    e.preventDefault(); e.dataTransfer.dropEffect = 'move';
+    el.classList.add('drop-over');
+    if (withTime) {
+      const min = calSnap(e.clientY - el.getBoundingClientRect().top - calDrag.grab);
+      let g = el.querySelector('.cal-drop-ghost');
+      if (!g) { g = document.createElement('div'); g.className = 'cal-drop-ghost'; el.appendChild(g); }
+      g.style.top = min + 'px';
+      g.textContent = calHHMM(min);
+    }
+  });
+  el.addEventListener('dragleave', e => {
+    if (e.relatedTarget && el.contains(e.relatedTarget)) return;
+    el.classList.remove('drop-over');
+    el.querySelectorAll('.cal-drop-ghost').forEach(n => n.remove());
+  });
+  el.addEventListener('drop', e => {
+    if (!calDrag) return;
+    e.preventDefault();
+    const id = calDrag.id, appt = appointments.find(a => a.id === id);
+    const min = withTime ? calSnap(e.clientY - el.getBoundingClientRect().top - calDrag.grab) : null;
+    el.classList.remove('drop-over');
+    el.querySelectorAll('.cal-drop-ghost').forEach(n => n.remove());
+    calDrag = null;
+    if (appt) confirmMove(id, ds, min === null ? appt.time : calHHMM(min));   // month view keeps the time of day
+  });
+}
+
+async function confirmMove(id, date, time) {
+  let c;
+  try {
+    const r = await fetch(`/admin/appointments/${id}/move-check?date=${date}&time=${encodeURIComponent(time)}`);
+    c = await r.json();
+    if (!r.ok) throw new Error(c.error || 'failed');
+  } catch (e) { return toast('Could not move: ' + e.message, true); }
+  if (c.unchanged) return;
+  const a = c.appointment, esc2 = escHtml;
+  const nice = (d, t) => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + t;
+  const ov = document.createElement('div');
+  ov.className = 'move-overlay';
+  ov.innerHTML = `<div class="move-modal" role="dialog" aria-modal="true" aria-label="Move appointment">
+    <div class="move-title">Move appointment</div>
+    <div class="move-who">${esc2(a.customerName || 'Customer')} · ${esc2(a.service || 'Appointment')}</div>
+    <div class="move-arrow"><span>${esc2(nice(a.date, a.time))}</span><b>→</b><span class="new">${esc2(nice(date, time))}</span></div>
+    ${c.warnings.length ? `<ul class="move-warn">${c.warnings.map(w => `<li>⚠️ ${esc2(w.text)}</li>`).join('')}</ul>` : ''}
+    ${c.canNotify ? `<label class="move-notify"><input type="checkbox" id="move-notify" checked> Let ${esc2((a.customerName || 'them').split(' ')[0])} know</label>
+      <textarea id="move-msg" rows="3">${esc2(c.message)}</textarea>
+      <div class="move-hint">${c.delivery === 'whatsapp' ? 'Sent on WhatsApp.' : "WhatsApp isn't connected here, so the note is saved to their chat only."}</div>` : ''}
+    <div class="move-actions"><button class="btn-csv" id="move-cancel">Cancel</button>
+      <button class="move-go ${c.warnings.length ? 'warn' : ''}" id="move-go">${c.warnings.length ? 'Move anyway' : 'Move'}</button></div></div>`;
+  document.body.appendChild(ov);
+  const close = () => { ov.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  document.addEventListener('keydown', onKey, true);
+  ov.addEventListener('mousedown', e => { if (e.target === ov) close(); });
+  ov.querySelector('#move-cancel').onclick = close;
+  const go = ov.querySelector('#move-go');
+  go.focus();
+  go.onclick = async () => {
+    go.disabled = true; go.textContent = 'Moving…';
+    const notify = !!(ov.querySelector('#move-notify') || {}).checked;
+    try {
+      const r = await fetch(`/admin/appointments/${id}/move`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ date, time, notify, message: (ov.querySelector('#move-msg') || {}).value || '' }) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'failed');
+      close();
+      toast(`Moved ${a.customerName || 'appointment'} to ${nice(date, d.appointment.time)}${d.notified ? ' · customer notified' : ''}`);
+      loadCalendarAppointments();
+    } catch (e) { toast('Could not move: ' + e.message, true); go.disabled = false; go.textContent = 'Try again'; }
+  };
 }
 
 function calNav(dir) {
@@ -4148,8 +4293,11 @@ function renderMonth(body) {
     const isToday = ds === today;
 
     const cell = document.createElement('div');
-    cell.className = 'cal-day' + (inMonth ? '' : ' other-month') + (isToday ? ' today' : '');
+    const info = calDayInfo(ds);
+    cell.className = 'cal-day' + (inMonth ? '' : ' other-month') + (isToday ? ' today' : '') + (info.closed ? ' closed' : '');
+    if (info.closed && info.reason && info.reason !== 'Closed') cell.title = info.reason;
     cell.onclick = () => openNewApptModal(ds);
+    calDropZone(cell, ds, false);
 
     const num = document.createElement('div');
     num.className = 'cal-day-num';
@@ -4163,6 +4311,7 @@ function renderMonth(body) {
       tag.className = 'cal-appt-tag' + (a.bookedByBot ? ' bot' : '') + statusCls;
       tag.textContent = (a.time ? a.time + ' ' : '') + (a.customerName || a.service || 'Appt');
       tag.onclick = e => { e.stopPropagation(); openEditApptModal(a.id); };
+      calMakeDraggable(tag, a);
       cell.appendChild(tag);
     });
     if (dayAppts.length > 3) {
@@ -4176,6 +4325,14 @@ function renderMonth(body) {
   }
   grid.appendChild(monthGrid);
   body.appendChild(grid);
+}
+
+function addClosedBand(col, a, b, label) {
+  const band = document.createElement('div');
+  band.className = 'cal-closed-band';
+  band.style.top = a + 'px'; band.style.height = (b - a) + 'px';
+  if (label && label !== 'Closed') band.title = label;
+  col.appendChild(band);
 }
 
 function renderWeekDay(body) {
@@ -4235,6 +4392,12 @@ function renderWeekDay(body) {
     const ds = toDateStr(d);
     const col = document.createElement('div');
     col.className = 'cal-day-col';
+    const info = calDayInfo(ds);
+    // Shade the hours the business is closed, so it's obvious where a booking can go.
+    let from = 0;
+    (info.closed ? [] : info.intervals.slice().sort((x, y) => x[0] - y[0])).forEach(([a, b]) => { if (a > from) addClosedBand(col, from, a); from = Math.max(from, b); });
+    if (from < 1440) addClosedBand(col, from, 1440, info.closed ? info.reason : null);
+    calDropZone(col, ds, true);
     for (let h = 0; h < 24; h++) {
       const line = document.createElement('div');
       line.className = 'cal-hour-line';
@@ -4250,10 +4413,13 @@ function renderWeekDay(body) {
       const wStatusCls = a.status && a.status !== 'upcoming' ? ' ' + a.status : '';
       el.className = 'cal-time-appt' + (a.bookedByBot ? ' bot' : '') + wStatusCls;
       el.style.top = topPx + 'px';
-      el.style.height = '55px';
+      const hpx = Math.max(24, calApptMinutes(a) - 2);
+      el.style.height = hpx + 'px';   // a 90-minute colour looks 90 minutes long
+      if (hpx < 40) el.classList.add('compact');   // too short for two lines
       el.innerHTML = '<div class="appt-name">' + escHtml(a.customerName || 'Appointment') + '</div>' +
         '<div class="appt-svc">' + escHtml((a.time||'') + (a.service ? ' · ' + a.service : '')) + '</div>';
       el.onclick = e => { e.stopPropagation(); openEditApptModal(a.id); };
+      calMakeDraggable(el, a);
       col.appendChild(el);
     });
     dayCols.appendChild(col);

@@ -182,3 +182,46 @@ test("takeover auto-resume hours is a setting the dashboard can read", async () 
   assert.equal((await call("GET", "/admin/settings")).json.TAKEOVER_AUTO_RESUME_HOURS, "12");
   assert.equal((await call("GET", "/admin/takeovers")).json.autoResumeHours, 12);
 });
+
+test("drag-to-reschedule: check warns, move applies, resets reminders, notifies, and guards bad input", async () => {
+  await call("POST", "/demo/reset");
+  const all = (await call("GET", "/admin/appointments")).json;
+  const today = new Date().toISOString().slice(0, 10);
+  const appt = all.find((a) => a.status === "booked" && a.date > today && !a.reminded24h);
+  assert.ok(appt);
+  // a Sunday is closed in the demo schedule
+  const d = new Date(appt.date + "T00:00:00"); while (d.getDay() !== 0) d.setDate(d.getDate() + 1);
+  const sunday = d.toISOString().slice(0, 10);
+  const q = (date, time) => `/admin/appointments/${appt.id}/move-check?date=${date}&time=${time}`;
+  const warn = await call("GET", q(sunday, "10:00"));
+  assert.equal(warn.status, 200, warn.text);
+  assert.equal(warn.json.warnings[0].type, "closed");
+  assert.match(warn.json.message, new RegExp("^Hi " + appt.customerName.split(" ")[0]));
+  assert.equal(warn.json.canNotify, true);
+  assert.equal((await call("GET", q(appt.date, appt.time))).json.unchanged, true);
+  assert.equal((await call("GET", q("nope", "10:00"))).status, 400);
+  assert.equal((await call("GET", `/admin/appointments/zzz/move-check?date=${sunday}&time=10:00`)).status, 404);
+
+  // a genuinely free weekday slot late in the day
+  const free = new Date(appt.date + "T00:00:00"); free.setDate(free.getDate() + 30); while (free.getDay() === 0 || free.getDay() === 6) free.setDate(free.getDate() + 1);
+  const target = free.toISOString().slice(0, 10);
+  const ok = (await call("GET", q(target, "9:00"))).json;
+  assert.ok(ok.warnings.every((w) => w.type !== "closed"), JSON.stringify(ok.warnings));
+
+  const mv = await call("POST", `/admin/appointments/${appt.id}/move`, { date: target, time: "9:00", notify: true, message: ok.message });
+  assert.equal(mv.status, 200, mv.text);
+  assert.equal(mv.json.notified, true);
+  assert.deepEqual([mv.json.appointment.date, mv.json.appointment.time], [target, "09:00"], "time is normalised");
+  assert.ok(mv.json.appointment.rescheduledAt && !mv.json.appointment.reminded24h && !mv.json.appointment.confirmedByCustomer);
+  const after = (await call("GET", "/admin/appointments")).json.find((a) => a.id === appt.id);
+  assert.equal(after.date, target);
+  // the note landed in that customer's chat history, authored by the owner
+  const acct = (await call("GET", `/admin/accounts/${appt.phone}`)).json;
+  assert.ok(acct.chatHistory.some((m) => m.content === ok.message));
+  // no notify when not asked; cancelled bookings can't be moved
+  const quiet = await call("POST", `/admin/appointments/${appt.id}/move`, { date: target, time: "10:00", notify: false, message: "x" });
+  assert.equal(quiet.json.notified, false);
+  const cancelled = all.find((a) => a.status === "cancelled");
+  assert.equal((await call("POST", `/admin/appointments/${cancelled.id}/move`, { date: target, time: "10:00" })).status, 400);
+  assert.equal((await call("POST", `/admin/appointments/${appt.id}/move`, { date: "bad", time: "10:00" })).status, 400);
+});

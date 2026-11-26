@@ -96,6 +96,16 @@ When the bot can't answer a factual question it escalates, and the question land
   "💡 You already answered this" — one click drafts a clean KB entry from your reply (AI-tidied when a model is available) for you to edit and save.
 - Ask Boss Chat "what couldn't you answer this week?" or "add the parking answer" — it can list and resolve gaps for you.
 
+## Drag to reschedule
+
+In the **Calendar**, drag an appointment to a new day (month view) or a new day *and time* (week/day views — a dashed ghost shows where it will land,
+snapped to 15 minutes). A confirmation window then shows the change, **warns** about anything odd (closed day or holiday, outside opening hours, overlapping another booking,
+in the past — you can still "Move anyway"), and offers a ready-to-send note to the customer that you can edit or untick.
+
+- The booking's reminders start over for the new time and any customer confirmation is cleared.
+- Hatched areas show when you're closed; appointment blocks are as tall as the service takes.
+- Cancelled and no-show bookings can't be dragged. Drag-and-drop needs a mouse; on a touch screen use the appointment's edit window.
+
 ## Taking over a conversation
 
 Want to handle a customer yourself? Press **⏸ Take over** on their card in **Needs you** (or on their page in **Accounts**).
