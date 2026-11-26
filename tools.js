@@ -2,6 +2,7 @@
 // Sufficient for our flat tool schemas; avoids a dependency.
 const { resetReminderState } = require("./reminders");
 const bentos = require("./bentos");
+const sched = require("./schedule");
 
 function validateArgs(schema, args) {
   if (!schema || schema.type !== "object") return null;
@@ -64,6 +65,11 @@ function buildToolDefs(deps) {
     suggestBentosDef(deps),
     addBentoDef(deps),
     removeBentoDef(deps),
+    getScheduleDef(deps),
+    addHolidayDef(deps),
+    removeHolidayDef(deps),
+    setDayHoursDef(deps),
+    setServiceDurationDef(deps),
   ];
 }
 
@@ -88,6 +94,8 @@ function bookAppointmentDef(deps) {
     handler: async (args, ctx) => {
       // When auto-confirm is off, record the booking as "pending" so it is
       // distinguishable in the dashboard (it still occupies the slot).
+      const check = sched.validateBooking(scheduleOf(deps), deps.loadAppointments(), args, deps.getConfig().slotMinutes || 30);
+      if (!check.ok) return { error: check.error };
       const status = deps.getConfig().autoConfirm ? "booked" : "pending";
       const appt = {
         id: deps.makeId(),
@@ -128,54 +136,32 @@ function lookupAppointmentDef(deps) {
 }
 
 // ── check_availability ────────────────────────────────────────────────────
-function parseHours(text) {
-  const re = /(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*[-–to]+\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i;
-  const m = re.exec(text || "");
-  if (!m) return null;
-  const to24 = (h, mm, ap) => {
-    h = parseInt(h, 10); mm = mm ? parseInt(mm, 10) : 0;
-    if (ap) { ap = ap.toLowerCase(); if (ap === "pm" && h !== 12) h += 12; if (ap === "am" && h === 12) h = 0; }
-    return h * 60 + mm;
-  };
-  const open = to24(m[1], m[2], m[3]);
-  const close = to24(m[4], m[5], m[6]);
-  if (close <= open) return null;
-  return [open, close];
-}
-
-function fmtMin(min) {
-  const h = String(Math.floor(min / 60)).padStart(2, "0");
-  const m = String(min % 60).padStart(2, "0");
-  return `${h}:${m}`;
+// Structured schedule when the host provides one; otherwise derive it from the
+// legacy free-text business-hours setting.
+function scheduleOf(deps) {
+  return deps.getSchedule ? deps.getSchedule() : sched.defaultSchedule(deps.getConfig().businessHours);
 }
 
 function checkAvailabilityDef(deps) {
   return {
     name: "check_availability",
-    description: "List open appointment time slots for a given date. Use before offering or booking a time.",
+    description: "List open appointment time slots for a given date, accounting for opening hours, holidays and how long the service takes. Use before offering or booking a time.",
     channels: ["customer"],
     parameters: {
       type: "object",
       properties: {
         date: { type: "string", description: "YYYY-MM-DD" },
+        service: { type: "string", description: "Service the customer wants (so its duration is respected)" },
       },
       required: ["date"],
     },
     handler: async (args) => {
       const cfg = deps.getConfig();
-      const [open, close] = parseHours(cfg.businessHours) || [9 * 60, 18 * 60];
-      const step = cfg.slotMinutes || 30;
-      const taken = new Set(
-        deps.loadAppointments()
-          .filter((a) => a.date === args.date && a.status !== "cancelled")
-          .map((a) => a.time)
-      );
-      const slots = [];
-      for (let t = open; t <= close - step; t += step) {
-        const time = fmtMin(t);
-        if (!taken.has(time)) slots.push({ time, available: true });
-      }
-      return { date: args.date, slots };
+      const r = sched.availableSlots(scheduleOf(deps), args.date, deps.loadAppointments(), {
+        service: args.service, slotMinutes: cfg.slotMinutes || 30,
+      });
+      if (r.closed) return { date: args.date, closed: true, reason: r.reason, slots: [] };
+      return { date: args.date, holiday: r.holiday, minutesNeeded: r.minutes, slots: r.slots };
     },
   };
 }
@@ -199,8 +185,8 @@ function rescheduleAppointmentDef(deps) {
       const list = deps.loadAppointments();
       const idx = list.findIndex((a) => a.id === args.id && a.phone === ctx.phone && a.status !== "cancelled");
       if (idx === -1) return { error: "Appointment not found for this customer" };
-      const clash = list.some((a) => a.id !== args.id && a.status !== "cancelled" && a.date === args.date && a.time === args.time);
-      if (clash) return { error: "That slot is not available" };
+      const check = sched.validateBooking(scheduleOf(deps), list, { date: args.date, time: args.time, service: list[idx].service, ignoreId: args.id }, deps.getConfig().slotMinutes || 30);
+      if (!check.ok) return { error: check.error };
       list[idx] = resetReminderState({ ...list[idx], date: args.date, time: args.time });
       deps.saveAppointments(list);
       return { rescheduled: true, appointment: list[idx] };
@@ -382,6 +368,127 @@ function removeBentoDef(deps) {
       if (next.length === list.length) return { error: "Bento not found" };
       deps.saveBentos(next);
       return { removed: true };
+    },
+  };
+}
+
+// ── Schedule management (owner) ───────────────────────────────────────────
+function saveValidated(deps, next) {
+  const v = sched.validateSchedule(next, deps.getConfig().businessHours);
+  if (!v.ok) return { error: v.error };
+  deps.saveSchedule(v.schedule);
+  return { ok: true, schedule: v.schedule };
+}
+
+function getScheduleDef(deps) {
+  return {
+    name: "get_schedule",
+    description: "Show the current opening hours, holidays, service durations and buffer time.",
+    channels: ["owner"],
+    parameters: { type: "object", properties: {} },
+    handler: async () => ({ summary: sched.describe(scheduleOf(deps)) }),
+  };
+}
+
+function addHolidayDef(deps) {
+  return {
+    name: "add_holiday",
+    description:
+      "Close the business on a date or date range (or give special hours). Dates are YYYY-MM-DD; for one day pass only 'from'. " +
+      "Pass open and close (HH:MM 24h) instead of closing fully. Warns about existing bookings that fall inside it.",
+    channels: ["owner"],
+    parameters: {
+      type: "object",
+      properties: {
+        from: { type: "string", description: "First date YYYY-MM-DD" },
+        to: { type: "string", description: "Last date YYYY-MM-DD (omit for a single day)" },
+        name: { type: "string", description: "e.g. Christmas, Staff training" },
+        open: { type: "string", description: "Special opening time HH:MM (omit to close all day)" },
+        close: { type: "string", description: "Special closing time HH:MM" },
+      },
+      required: ["from"],
+    },
+    handler: async (args) => {
+      const cur = scheduleOf(deps);
+      const holiday = { from: args.from, to: args.to || args.from, name: args.name || "Closed" };
+      if (args.open && args.close) holiday.hours = [[args.open, args.close]];
+      const res = saveValidated(deps, { ...cur, holidays: [...cur.holidays.filter((h) => !(h.from === holiday.from && h.to === holiday.to)), holiday] });
+      if (res.error) return res;
+      const hit = sched.appointmentsOnHoliday(deps.loadAppointments(), holiday);
+      return {
+        added: true,
+        conflicts: hit.map((a) => ({ id: a.id, customer: a.customerName, date: a.date, time: a.time })),
+        note: hit.length ? `${hit.length} existing appointment(s) fall inside this closure — tell the owner so they can reschedule or cancel them.` : undefined,
+      };
+    },
+  };
+}
+
+function removeHolidayDef(deps) {
+  return {
+    name: "remove_holiday",
+    description: "Remove a holiday/closure that starts on the given date (YYYY-MM-DD).",
+    channels: ["owner"],
+    parameters: { type: "object", properties: { from: { type: "string", description: "Start date of the holiday" } }, required: ["from"] },
+    handler: async (args) => {
+      const cur = scheduleOf(deps);
+      const next = cur.holidays.filter((h) => h.from !== args.from);
+      if (next.length === cur.holidays.length) return { error: "No holiday starts on that date" };
+      return saveValidated(deps, { ...cur, holidays: next }).error ? { error: "Could not save" } : { removed: true };
+    },
+  };
+}
+
+function setDayHoursDef(deps) {
+  return {
+    name: "set_day_hours",
+    description: "Change the regular opening hours for a weekday. Omit open/close (or pass closed=\"true\") to close that day all week. A second shift (e.g. after lunch) can use open2/close2.",
+    channels: ["owner"],
+    parameters: {
+      type: "object",
+      properties: {
+        day: { type: "string", description: "mon|tue|wed|thu|fri|sat|sun" },
+        open: { type: "string", description: "HH:MM 24h" },
+        close: { type: "string", description: "HH:MM 24h" },
+        open2: { type: "string", description: "Optional second shift start" },
+        close2: { type: "string", description: "Optional second shift end" },
+        closed: { type: "string", description: "\"true\" to close this weekday" },
+      },
+      required: ["day"],
+    },
+    handler: async (args) => {
+      const day = String(args.day).toLowerCase().slice(0, 3);
+      if (!sched.DAYS.includes(day)) return { error: "day must be mon|tue|wed|thu|fri|sat|sun" };
+      const cur = scheduleOf(deps);
+      const iv = [];
+      if (args.closed !== "true" && args.open && args.close) iv.push([args.open, args.close]);
+      if (iv.length && args.open2 && args.close2) iv.push([args.open2, args.close2]);
+      if (args.closed !== "true" && !iv.length) return { error: "Provide open and close (HH:MM), or closed=\"true\"" };
+      const res = saveValidated(deps, { ...cur, weekly: { ...cur.weekly, [day]: iv } });
+      return res.error ? res : { updated: true, summary: sched.describe(res.schedule) };
+    },
+  };
+}
+
+function setServiceDurationDef(deps) {
+  return {
+    name: "set_service_duration",
+    description: "Set how many minutes a named service takes (5-720), and optionally the buffer between all appointments.",
+    channels: ["owner"],
+    parameters: {
+      type: "object",
+      properties: {
+        service: { type: "string", description: "Service name" },
+        minutes: { type: "number", description: "Duration in minutes" },
+        bufferMinutes: { type: "number", description: "Optional gap between appointments, in minutes" },
+      },
+      required: ["service", "minutes"],
+    },
+    handler: async (args) => {
+      const cur = scheduleOf(deps);
+      const services = [...cur.services.filter((s) => s.name.toLowerCase() !== args.service.trim().toLowerCase()), { name: args.service, minutes: args.minutes }];
+      const res = saveValidated(deps, { ...cur, services, bufferMinutes: args.bufferMinutes ?? cur.bufferMinutes });
+      return res.error ? res : { updated: true };
     },
   };
 }

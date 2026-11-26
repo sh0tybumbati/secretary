@@ -14,6 +14,7 @@ const db = require("./db");
 const reminders = require("./reminders");
 const bentos = require("./bentos");
 const esc = require("./escalations");
+const schedule = require("./schedule");
 
 const app = express();
 app.use(express.json());
@@ -201,6 +202,18 @@ function saveFeedback(list) {
   db.setKV("feedback", JSON.stringify(list, null, 2));
 }
 
+// ── Schedule (hours, holidays, durations) ─────────────────────────────────────
+// Until the owner saves a structured schedule, derive one from the legacy
+// free-text BUSINESS_HOURS setting so existing installs behave as before.
+function getSchedule() {
+  try {
+    const raw = db.getKV("schedule");
+    if (raw) return JSON.parse(raw);
+  } catch (_) {}
+  return schedule.defaultSchedule(process.env.BUSINESS_HOURS || "Monday-Saturday, 9AM-6PM");
+}
+function saveSchedule(sch) { db.setKV("schedule", JSON.stringify(sch, null, 2)); }
+
 // ── Escalation inbox storage ──────────────────────────────────────────────────
 function loadEscalations() {
   try { return JSON.parse(db.getKV("escalations") || "[]"); } catch (_) { return []; }
@@ -258,7 +271,8 @@ SERVICES OFFERED:
 ${process.env.SERVICES || "- Please update SERVICES in settings"}
 
 BUSINESS HOURS:
-${process.env.BUSINESS_HOURS || "Monday–Saturday, 9AM–6PM"}
+${schedule.describe(getSchedule(), now)}
+${schedule.isOpenNow(getSchedule(), now) ? "Right now the business is OPEN." : `Right now the business is CLOSED and reopens ${schedule.nextOpenText(getSchedule(), now)}. You can still take bookings for open times; do not promise a human reply before then.`}
 
 BOOKING & CALENDAR:
 - Use the check_availability tool to find real open slots before offering or confirming a time. Never invent availability.
@@ -332,6 +346,9 @@ When the owner asks you to save/add/update something in the knowledge base:
 - For a genuinely new, standalone fact, call add_kb with just the raw fact.
 - When the new info updates, conflicts with, or merges into existing content, call replace_kb with the COMPLETE merged knowledge base.
 Only call these when the owner explicitly asks to save/add/update — not for normal conversation.
+
+SCHEDULE:
+When the owner mentions closures, holidays, changed opening hours or how long a service takes, use add_holiday / remove_holiday / set_day_hours / set_service_duration (get_schedule to review). If add_holiday reports conflicts, tell the owner which existing bookings are affected so they can reschedule or cancel them.
 
 BENTOS (metric widgets on the owner's Bentos page):
 When the owner asks to track, watch or measure a business number, call add_bento (use suggest_bentos if they want ideas, list_bentos / remove_bento to manage). Pick sensible values for the owner's goal and confirm in one sentence what you added.
@@ -476,6 +493,7 @@ function getBentoData() {
 }
 
 const toolRegistry = createToolRegistry({
+  getSchedule, saveSchedule,
   loadBentos, saveBentos, getBentoData,
   loadAppointments, saveAppointments, makeId,
   loadNotes, saveNotes,
@@ -893,6 +911,30 @@ app.post("/admin/chat", async (req, res) => {
   }
 });
 
+// ── Schedule API ──────────────────────────────────────────────────────────────
+function scheduleView(sch) {
+  const appts = loadAppointments();
+  return {
+    schedule: sch,
+    summary: schedule.describe(sch),
+    openNow: schedule.isOpenNow(sch),
+    nextOpen: schedule.nextOpenText(sch),
+    saved: !!db.getKV("schedule"),
+    conflicts: sch.holidays
+      .map((h) => ({ from: h.from, to: h.to, name: h.name, count: schedule.appointmentsOnHoliday(appts, h).length }))
+      .filter((c) => c.count > 0 && c.to >= new Date().toISOString().slice(0, 10)),
+  };
+}
+
+app.get("/admin/schedule", (req, res) => res.json(scheduleView(getSchedule())));
+
+app.put("/admin/schedule", (req, res) => {
+  const v = schedule.validateSchedule(req.body, process.env.BUSINESS_HOURS || "");
+  if (!v.ok) return res.status(400).json({ error: v.error });
+  saveSchedule(v.schedule);
+  res.json(scheduleView(v.schedule));
+});
+
 // ── Escalation inbox API ──────────────────────────────────────────────────────
 function customerName(phone) {
   const a = loadAppointments().filter((x) => x.phone === phone && x.customerName)
@@ -1184,6 +1226,25 @@ app.post("/webhook", async (req, res) => {
       const thanks = `Thank you for the ${rating}⭐ rating! We really appreciate your feedback.`;
       try { await sendWhatsApp(from, thanks); appendChatLog(from, "assistant", thanks); } catch (_) {}
       return;
+    }
+
+    // Out-of-hours auto-reply ("canned" mode): first message of each closure gets the
+    // template; follow-ups go to the AI, which knows the business is closed.
+    const sch = getSchedule();
+    if (sch.afterHours?.mode === "canned" && !schedule.isOpenNow(sch)) {
+      const closureKey = (schedule.nextOpening(sch) || {}).date + "T" + ((schedule.nextOpening(sch) || {}).time || "");
+      let sent = {};
+      try { sent = JSON.parse(db.getKV("after-hours-sent") || "{}"); } catch (_) {}
+      if (sent[from] !== closureKey) {
+        sent[from] = closureKey;
+        db.setKV("after-hours-sent", JSON.stringify(sent));
+        const msg = String(sch.afterHours.message || "").replace(/\{next_open\}/g, schedule.nextOpenText(sch));
+        session.history.push({ role: "assistant", content: msg });
+        appendChatLog(from, "assistant", msg);
+        logActivity({ type: "message", phone: from, incomingText, reply: msg, escalated: false, afterHours: true });
+        try { await sendWhatsApp(from, msg); } catch (err) { console.error("❌ WhatsApp send failed:", err.message); }
+        return;
+      }
     }
 
     const result = await runConversation({

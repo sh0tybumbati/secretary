@@ -238,3 +238,51 @@ test("bento tools: add validates, lists, removes; owner-only", async () => {
   assert.equal((await reg.dispatch("remove_bento", { id: "nope" }, { channel: "owner" })).error, "Bento not found");
   assert.equal((await reg.dispatch("remove_bento", { id: ok.id }, { channel: "owner" })).removed, true);
 });
+
+test("booking and rescheduling respect closed days, hours and durations", async () => {
+  let saved = null;
+  const sch = { weekly: { mon: [["09:00", "12:00"]], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] }, holidays: [{ from: "2026-12-14", to: "2026-12-14", name: "Training" }], services: [{ name: "Color", minutes: 90 }], bufferMinutes: 0, afterHours: { mode: "ai", message: "" } };
+  const deps = makeDeps({ getSchedule: () => sch, saveSchedule: (s) => { saved = s; } });
+  const reg = createToolRegistry(deps);
+  const ctx = { phone: "1", channel: "customer" };
+  const book = (date, time, service = "Cut") => reg.dispatch("book_appointment", { name: "A", service, date, time }, ctx);
+  assert.match((await book("2026-12-08", "10:00")).error, /closed/);        // Tuesday
+  assert.match((await book("2026-12-14", "10:00")).error, /Training/);       // holiday
+  assert.match((await book("2026-12-07", "13:00")).error, /fit our hours/);  // after close
+  assert.match((await book("2026-12-07", "11:00", "Color")).error, /fit our hours/); // 90 min overruns noon
+  const ok = await book("2026-12-07", "10:00");
+  assert.equal(ok.booked, true);
+  assert.equal((await book("2026-12-07", "10:00")).error, "That slot is not available");
+  const moved = await reg.dispatch("reschedule_appointment", { id: ok.appointment.id, date: "2026-12-08", time: "10:00" }, ctx);
+  assert.match(moved.error, /closed/);
+  const av = await reg.dispatch("check_availability", { date: "2026-12-14" }, ctx);
+  assert.deepEqual([av.closed, av.reason], [true, "Training"]);
+  const colorSlots = await reg.dispatch("check_availability", { date: "2026-12-07", service: "Color" }, ctx);
+  assert.equal(colorSlots.minutesNeeded, 90);
+  assert.equal(saved, null);
+});
+
+test("schedule owner tools: holiday with conflict warning, hours, durations", async () => {
+  let cur = require("../schedule").defaultSchedule("Mon-Sat 9AM-6PM");
+  const deps = makeDeps({ getSchedule: () => cur, saveSchedule: (s) => { cur = s; } });
+  deps.saveAppointments([{ id: "x", phone: "1", customerName: "Aiko", date: "2026-12-24", time: "10:00", status: "booked" }]);
+  const reg = createToolRegistry(deps);
+  const o = { channel: "owner" };
+  assert.ok(!reg.schemasForChannel("customer").some((t) => t.name === "add_holiday"));
+  const h = await reg.dispatch("add_holiday", { from: "2026-12-24", to: "2026-12-26", name: "Christmas" }, o);
+  assert.equal(h.added, true);
+  assert.equal(h.conflicts.length, 1);
+  assert.match(h.note, /1 existing/);
+  assert.equal((await reg.dispatch("add_holiday", { from: "2026-99-99" }, o)).error.includes("Invalid"), true);
+  await reg.dispatch("set_day_hours", { day: "Sat", open: "10:00", close: "14:00" }, o);
+  assert.deepEqual(cur.weekly.sat, [["10:00", "14:00"]]);
+  await reg.dispatch("set_day_hours", { day: "sat", closed: "true" }, o);
+  assert.deepEqual(cur.weekly.sat, []);
+  assert.match((await reg.dispatch("set_day_hours", { day: "funday", open: "9:00", close: "10:00" }, o)).error, /day must be/);
+  assert.equal((await reg.dispatch("set_service_duration", { service: "Color", minutes: 90, bufferMinutes: 15 }, o)).updated, true);
+  assert.deepEqual([cur.services[0].minutes, cur.bufferMinutes], [90, 15]);
+  assert.equal((await reg.dispatch("set_service_duration", { service: "Cut", minutes: 1 }, o)).error.includes("5–720"), true);
+  assert.equal((await reg.dispatch("remove_holiday", { from: "2026-12-24" }, o)).removed, true);
+  assert.equal(cur.holidays.length, 0);
+  assert.match((await reg.dispatch("get_schedule", {}, o)).summary, /Mon–Fri: 9am–6pm/);
+});

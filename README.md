@@ -25,6 +25,18 @@ computer — using a local model and the built-in **Test Customer**:
 To go live on WhatsApp later, fill in the WhatsApp fields (the indicator becomes
 **"live"**) and follow the steps below.
 
+## Hours, holidays & durations
+
+**Settings → Hours & holidays** replaces the old free-text hours (which still seed it on first run):
+
+- **Weekly hours** per day, with an optional second shift (lunch break). Days with no hours are closed.
+- **Holidays & closures:** a date or range, closed all day or with special hours. Saving warns about existing bookings that fall inside.
+- **Service durations + buffer:** a 90-minute colour blocks 90 minutes, and a buffer keeps a gap after every appointment.
+- **Out-of-hours messages:** *AI knows you're closed* (default), a one-time *auto-reply* per closure (`{next_open}` is filled in), or nothing special.
+
+The bot only offers — and now only *books* — times that fit all of this; invented or off-hours times are rejected.
+You can also just tell Boss Chat: "we're closed Dec 24–26", "Saturdays are 10 to 2 now", "colour takes 90 minutes".
+
 ## Appointment reminders
 
 Hisho messages customers automatically (Settings → Automation / Reminder messages):

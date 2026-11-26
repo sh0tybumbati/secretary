@@ -1280,6 +1280,28 @@
   .inbox-actions { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-size: 12px; color: var(--text-muted); flex-wrap: wrap; }
   .inbox-actions label { display: flex; gap: 5px; align-items: center; cursor: pointer; }
   .inbox-empty { color: var(--text-muted); font-family: var(--mono); font-size: 12px; text-align: center; padding: 60px 0; }
+
+  /* ── Hours & holidays ── */
+  .sch-status { font-family: var(--mono); font-size: 11px; color: var(--text-muted); margin-bottom: 14px; }
+  .sch-status b { color: var(--green); } .sch-status b.closed { color: var(--orange); }
+  .sch-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: start; }
+  @media (max-width: 900px) { .sch-grid { grid-template-columns: 1fr; } }
+  .sch-sub { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); font-family: var(--mono); margin-bottom: 8px; }
+  .sch-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+  .sch-row input[type=time], .sch-row input[type=date], .sch-row input[type=text], .sch-row input[type=number], #sch-ah-mode, #sch-ah-msg { background: var(--raised); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; color: var(--text); font-size: 12px; font-family: var(--sans); color-scheme: dark; }
+  #sch-ah-mode, #sch-ah-msg { width: 100%; }
+  .sch-row input[type=text] { flex: 1; min-width: 120px; }
+  .sch-row input[type=time] { width: 104px; padding: 6px 6px; }
+  .sch-day { width: 38px; font-weight: 600; font-size: 12px; }
+  .sch-closed { color: var(--text-muted); font-size: 12px; font-family: var(--mono); }
+  .sch-hint { font-size: 11px; color: var(--text-muted); font-family: var(--mono); }
+  .sch-lbl { font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 6px; cursor: pointer; }
+  .sch-x { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 13px; padding: 2px 6px; }
+  .sch-x:hover { color: var(--red); }
+  .sch-item { display: flex; align-items: center; gap: 8px; background: var(--raised); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; margin-bottom: 6px; font-size: 12px; }
+  .sch-item .grow { flex: 1; } .sch-item .meta { color: var(--text-muted); font-family: var(--mono); font-size: 11px; }
+  .sch-warn { color: var(--orange); font-size: 11px; font-family: var(--mono); }
+  .sch-add { background: var(--surface); border: 1px dashed var(--border); border-radius: 8px; padding: 10px; margin-top: 8px; }
 </style>
 </head>
 <body>
@@ -1457,8 +1479,8 @@
             <input type="text" id="s-BUSINESS_NAME" placeholder="Your Business Name" data-help="Your business name. The bot uses this when greeting customers and signing off.">
           </div>
           <div class="field">
-            <label>Business Hours</label>
-            <input type="text" id="s-BUSINESS_HOURS" placeholder="Mon–Sat, 9AM–6PM" data-help="Your opening hours. The bot reads these to offer real time slots and won't book outside them (e.g. '9AM-6PM').">
+            <label>Business Hours (quick text)</label>
+            <input type="text" id="s-BUSINESS_HOURS" placeholder="Mon–Sat, 9AM–6PM" data-help="A quick way to set hours as text. It seeds the weekly schedule below until you save that; after that, the 'Hours &amp; holidays' section is what the bot uses.">
           </div>
           <div class="field">
             <label>Services</label>
@@ -1535,6 +1557,57 @@
               <input type="number" id="s-SLOT_MINUTES" min="5" step="5" placeholder="30" data-help="How long each appointment slot is, in minutes. The bot offers open times on this spacing (e.g. 30 = 9:00, 9:30, 10:00…).">
               <div class="field-hint">Availability slot length</div>
             </div>
+          </div>
+        </div>
+
+        <div class="settings-section full" id="schedule-section">
+          <div class="section-label">Hours &amp; holidays</div>
+          <div class="sch-status" id="sch-status">Loading…</div>
+          <div class="sch-grid">
+            <div>
+              <div class="sch-sub">Weekly hours</div>
+              <div id="sch-weekly"></div>
+              <div class="sch-sub" style="margin-top:18px">Services &amp; buffer</div>
+              <div id="sch-services"></div>
+              <div class="sch-row" style="margin-top:6px">
+                <input type="text" id="sch-svc-name" placeholder="Service name" data-help="Add how long a service takes so the bot never double-books overlapping time.">
+                <input type="number" id="sch-svc-min" min="5" max="720" step="5" placeholder="min" style="max-width:80px">
+                <button class="btn-csv" onclick="addSchedService()">Add</button>
+              </div>
+              <div class="sch-row" style="margin-top:10px">
+                <label class="sch-lbl">Buffer between appointments</label>
+                <input type="number" id="sch-buffer" min="0" max="240" step="5" value="0" style="max-width:80px" data-help="Gap kept free after every appointment (cleanup, travel, notes).">
+                <span class="sch-hint">min</span>
+              </div>
+            </div>
+            <div>
+              <div class="sch-sub">Holidays &amp; closures</div>
+              <div id="sch-holidays"></div>
+              <div class="sch-add">
+                <div class="sch-row">
+                  <input type="date" id="sch-h-from"><span class="sch-hint">to</span><input type="date" id="sch-h-to" title="Leave empty for a single day">
+                </div>
+                <div class="sch-row">
+                  <input type="text" id="sch-h-name" placeholder="Name (e.g. Christmas)">
+                </div>
+                <div class="sch-row">
+                  <label class="sch-lbl"><input type="checkbox" id="sch-h-special" onchange="document.getElementById('sch-h-hours').style.display=this.checked?'flex':'none'"> Special hours instead of closed</label>
+                </div>
+                <div class="sch-row" id="sch-h-hours" style="display:none"><input type="time" id="sch-h-open" value="10:00"><span class="sch-hint">–</span><input type="time" id="sch-h-close" value="14:00"></div>
+                <button class="btn-csv" onclick="addSchedHoliday()">+ Add holiday</button>
+              </div>
+              <div class="sch-sub" style="margin-top:18px">Out-of-hours messages</div>
+              <select id="sch-ah-mode" onchange="document.getElementById('sch-ah-msg').style.display=this.value==='canned'?'block':'none'" data-help="What happens when a customer messages while you're closed. 'AI knows' lets the bot answer and still take bookings but tells them you're closed; 'Auto-reply' sends your message once per closure.">
+                <option value="ai">AI knows you're closed (recommended)</option>
+                <option value="canned">Auto-reply once per closure</option>
+                <option value="off">Do nothing special</option>
+              </select>
+              <textarea id="sch-ah-msg" rows="3" style="display:none;margin-top:8px" placeholder="We're closed right now and reopen {next_open}…"></textarea>
+            </div>
+          </div>
+          <div style="margin-top:16px;display:flex;align-items:center;gap:12px">
+            <button class="bento-add-btn" onclick="saveSchedule()">Save hours &amp; holidays</button>
+            <span class="sch-hint" id="sch-msg"></span>
           </div>
         </div>
 
@@ -2047,7 +2120,7 @@ function switchView(name, btn) {
   document.getElementById('view-' + name).classList.add('active');
   if (btn) btn.classList.add('active');
   if (name === 'chat') loadInstructions();
-  if (name === 'settings') loadModels(true);
+  if (name === 'settings') { loadModels(true); loadSchedule(); }
   if (name === 'kb') loadKBView();
   if (name === 'accounts') loadAccountsView();
   if (name === 'calendar') loadCalendarAppointments();
@@ -2696,6 +2769,99 @@ async function reopenEscalation(id) { await fetch(`/admin/escalations/${id}/reop
 
 setInterval(refreshInbox, 4000);
 refreshInbox();
+
+
+// ── Hours & holidays ────────────────────────────────────────────────────────
+let schedState = null;
+const SCH_DAYS = [['mon','Mon'],['tue','Tue'],['wed','Wed'],['thu','Thu'],['fri','Fri'],['sat','Sat'],['sun','Sun']];
+
+async function loadSchedule() {
+  try {
+    const d = await fetch('/admin/schedule').then(r => r.json());
+    schedState = d.schedule;
+    renderSchedule(d);
+  } catch (e) { document.getElementById('sch-status').textContent = 'Could not load schedule'; }
+}
+
+function renderSchedule(d) {
+  const sch = schedState;
+  document.getElementById('sch-status').innerHTML =
+    `Right now: <b class="${d.openNow ? '' : 'closed'}">${d.openNow ? 'OPEN' : 'CLOSED'}</b>${d.openNow ? '' : ' · reopens ' + escHtml(d.nextOpen)}` +
+    (d.saved ? '' : ' · <i>using your old text hours until you save</i>');
+
+  document.getElementById('sch-weekly').innerHTML = SCH_DAYS.map(([k, label]) => {
+    const iv = sch.weekly[k] || [];
+    const pair = (i) => iv[i] ? `<input type="time" value="${iv[i][0]}" onchange="setSchedIv('${k}',${i},0,this.value)"><span class="sch-hint">–</span><input type="time" value="${iv[i][1]}" onchange="setSchedIv('${k}',${i},1,this.value)">` : '';
+    return `<div class="sch-row"><span class="sch-day">${label}</span>
+      <label class="toggle-wrap"><input type="checkbox" ${iv.length ? 'checked' : ''} onchange="toggleSchedDay('${k}',this.checked)"><span class="toggle-track"><span class="toggle-thumb"></span></span></label>
+      ${iv.length ? pair(0) + (iv[1] ? `<span class="sch-hint">+</span>` + pair(1) + `<button class="sch-x" title="Remove second shift" onclick="dropSchedShift('${k}')">✕</button>` : `<button class="sch-x" title="Add a second shift (e.g. after lunch)" onclick="addSchedShift('${k}')">＋ shift</button>`) : '<span class="sch-closed">closed</span>'}
+    </div>`;
+  }).join('');
+
+  document.getElementById('sch-services').innerHTML = sch.services.length
+    ? sch.services.map((sv, i) => `<div class="sch-item"><span class="grow">${escHtml(sv.name)}</span><span class="meta">${sv.minutes} min</span><button class="sch-x" onclick="delSchedService(${i})">✕</button></div>`).join('')
+    : '<div class="sch-hint" style="margin-bottom:6px">No durations set — every service uses the slot length.</div>';
+  document.getElementById('sch-buffer').value = sch.bufferMinutes || 0;
+
+  const conf = Object.fromEntries((d.conflicts || []).map(c => [c.from + c.to, c.count]));
+  document.getElementById('sch-holidays').innerHTML = sch.holidays.length
+    ? sch.holidays.map((h, i) => {
+        const span = h.from === h.to ? h.from : `${h.from} → ${h.to}`;
+        const n = conf[h.from + h.to];
+        return `<div class="sch-item"><span class="grow"><b>${escHtml(h.name)}</b><br><span class="meta">${span}${h.hours ? ' · ' + h.hours.map(x => x.join('–')).join(', ') : ' · closed'}</span>${n ? `<br><span class="sch-warn">⚠ ${n} existing booking${n > 1 ? 's' : ''} fall inside — reschedule or cancel them</span>` : ''}</span><button class="sch-x" onclick="delSchedHoliday(${i})">✕</button></div>`;
+      }).join('')
+    : '<div class="sch-hint">No holidays set.</div>';
+
+  const ah = sch.afterHours || {};
+  document.getElementById('sch-ah-mode').value = ah.mode || 'ai';
+  const msg = document.getElementById('sch-ah-msg');
+  msg.value = ah.message || '';
+  msg.style.display = ah.mode === 'canned' ? 'block' : 'none';
+}
+
+function toggleSchedDay(k, on) {
+  schedState.weekly[k] = on ? [['09:00', '17:00']] : [];
+  renderSchedule({ openNow: false, nextOpen: '…', saved: true, conflicts: [] }); refreshSchedStatusOnly();
+}
+function setSchedIv(k, i, j, v) { if (v) schedState.weekly[k][i][j] = v; }
+function addSchedShift(k) { const last = schedState.weekly[k][0]; schedState.weekly[k].push(['13:00', '17:00']); renderSchedule({ saved: true, conflicts: [] }); refreshSchedStatusOnly(); }
+function dropSchedShift(k) { schedState.weekly[k] = schedState.weekly[k].slice(0, 1); renderSchedule({ saved: true, conflicts: [] }); refreshSchedStatusOnly(); }
+function refreshSchedStatusOnly() { document.getElementById('sch-status').innerHTML = '<i>Unsaved changes — press “Save hours &amp; holidays”</i>'; }
+
+function addSchedService() {
+  const name = document.getElementById('sch-svc-name').value.trim();
+  const minutes = parseInt(document.getElementById('sch-svc-min').value, 10);
+  if (!name || !(minutes >= 5)) return toast('Enter a name and minutes (5 or more)', true);
+  schedState.services = schedState.services.filter(s => s.name.toLowerCase() !== name.toLowerCase()).concat({ name, minutes });
+  document.getElementById('sch-svc-name').value = ''; document.getElementById('sch-svc-min').value = '';
+  renderSchedule({ saved: true, conflicts: [] }); refreshSchedStatusOnly();
+}
+function delSchedService(i) { schedState.services.splice(i, 1); renderSchedule({ saved: true, conflicts: [] }); refreshSchedStatusOnly(); }
+
+function addSchedHoliday() {
+  const from = document.getElementById('sch-h-from').value;
+  const to = document.getElementById('sch-h-to').value || from;
+  if (!from) return toast('Pick a start date', true);
+  if (to < from) return toast('End date is before the start date', true);
+  const h = { from, to, name: document.getElementById('sch-h-name').value.trim() || 'Closed' };
+  if (document.getElementById('sch-h-special').checked) h.hours = [[document.getElementById('sch-h-open').value, document.getElementById('sch-h-close').value]];
+  schedState.holidays.push(h);
+  schedState.holidays.sort((a, b) => a.from.localeCompare(b.from));
+  ['sch-h-from', 'sch-h-to', 'sch-h-name'].forEach(id => document.getElementById(id).value = '');
+  renderSchedule({ saved: true, conflicts: [] }); refreshSchedStatusOnly();
+}
+function delSchedHoliday(i) { schedState.holidays.splice(i, 1); renderSchedule({ saved: true, conflicts: [] }); refreshSchedStatusOnly(); }
+
+async function saveSchedule() {
+  schedState.bufferMinutes = parseInt(document.getElementById('sch-buffer').value, 10) || 0;
+  schedState.afterHours = { mode: document.getElementById('sch-ah-mode').value, message: document.getElementById('sch-ah-msg').value };
+  const r = await fetch('/admin/schedule', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(schedState) });
+  const d = await r.json();
+  if (!r.ok) return toast(d.error || 'Invalid schedule', true);
+  schedState = d.schedule; renderSchedule(d);
+  document.getElementById('sch-msg').textContent = 'Saved ' + new Date().toLocaleTimeString();
+  toast('Hours & holidays saved');
+}
 
 function escHtml(str) {
   return String(str)

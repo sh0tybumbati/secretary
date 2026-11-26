@@ -4,7 +4,7 @@ Suggestions agreed to be implemented. Tick items off as they ship.
 
 ## Features
 - [x] Appointment reminders — templates, catch-up after downtime, C/X quick replies, reset on reschedule *(first pass)*
-- [ ] Business hours, holidays, per-service durations, buffer time, out-of-hours auto-reply
+- [x] Business hours, holidays, per-service durations, buffer time, out-of-hours auto-reply *(ideas: per-staff/resource calendars, minimum notice and max-advance booking limits, recurring annual holidays, time zones)*
 - [ ] Google / Outlook two-way calendar sync
 - [ ] Multi-language replies (+ Japanese admin UI)
 - [ ] Daily digest to the owner (today's bookings, escalations, unanswered questions)
