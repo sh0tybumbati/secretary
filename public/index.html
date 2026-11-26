@@ -1379,6 +1379,35 @@
   .act-chip:nth-child(2) { animation-delay: .06s; } .act-chip:nth-child(3) { animation-delay: .12s; } .act-chip:nth-child(n+4) { animation-delay: .18s; }
   @keyframes chipIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
   @media (prefers-reduced-motion: reduce) { .act-chip { animation: none; } }
+
+  /* ── Setup checklist ── */
+  .setup-card { margin: 16px 24px 0; background: linear-gradient(180deg, var(--surface), var(--deep)); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; flex-shrink: 0; }
+  .setup-card.ready { border-color: rgba(16,185,129,.4); }
+  .setup-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .setup-title { font-weight: 700; font-size: 15px; }
+  .setup-count { font-family: var(--mono); font-size: 11px; color: var(--text-muted); }
+  .setup-bar { flex: 1; min-width: 90px; max-width: 220px; height: 6px; border-radius: 4px; background: var(--raised); overflow: hidden; }
+  .setup-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--green)); border-radius: 4px; transition: width .4s ease; }
+  .setup-head .grow { flex: 1; }
+  .setup-link { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 12px; font-family: var(--sans); padding: 2px 6px; border-radius: 5px; }
+  .setup-link:hover { color: var(--text); background: var(--raised); }
+  .setup-steps { list-style: none; margin: 14px 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 22px; }
+  .setup-step { display: flex; gap: 11px; align-items: flex-start; padding: 8px 10px; border-radius: 9px; border: 1px solid transparent; }
+  .setup-step.next { background: var(--accent-dim); border-color: var(--accent-glow); }
+  .setup-check { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--border-bright); flex-shrink: 0; margin-top: 1px; display: flex; align-items: center; justify-content: center; font-size: 12px; color: transparent; }
+  .setup-step.done .setup-check { background: var(--green); border-color: var(--green); color: #04130c; font-weight: 800; }
+  .setup-step.done .setup-name { color: var(--text-muted); text-decoration: line-through; text-decoration-color: rgba(148,163,184,.4); }
+  .setup-name { font-size: 13.5px; font-weight: 600; }
+  .setup-name em { font-style: normal; font-weight: 400; font-size: 10px; color: var(--text-muted); font-family: var(--mono); margin-left: 6px; text-transform: uppercase; letter-spacing: .06em; }
+  .setup-desc { font-size: 12px; color: var(--text-muted); margin-top: 2px; line-height: 1.45; }
+  .setup-go { margin-top: 7px; background: var(--accent); color: #fff; border: none; border-radius: 7px; padding: 5px 12px; font-size: 12px; font-weight: 600; cursor: pointer; font-family: var(--sans); }
+  .setup-go.quiet { background: var(--raised); color: var(--text); border: 1px solid var(--border); }
+  .setup-go:hover { filter: brightness(1.12); }
+  .setup-mini { display: flex; align-items: center; gap: 12px; margin: 10px 24px 0; font-size: 12px; color: var(--text-muted); flex-shrink: 0; }
+  @keyframes setupPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(59,130,246,0); } 40% { box-shadow: 0 0 0 4px rgba(59,130,246,.55); } }
+  .setup-pulse { animation: setupPulse 1.4s ease 2; border-radius: 8px; }
+  @media (max-width: 820px) { .setup-card { margin: 12px 14px 0; } .setup-steps { grid-template-columns: 1fr; } .setup-mini { margin: 8px 14px 0; } }
+  @media (prefers-reduced-motion: reduce) { .setup-pulse, .setup-bar i { animation: none; transition: none; } }
 </style>
 </head>
 <body>
@@ -1500,6 +1529,7 @@
       <div class="view-title" data-help="A live feed of customer conversations. Each entry shows the incoming message and the bot's reply; escalated chats are flagged.">Live Activity</div>
       <div class="view-subtitle" id="activity-subtitle">polling every 2s</div>
     </div>
+    <div id="setup-card" class="setup-card" style="display:none" aria-live="polite"></div>
     <div class="view-body" id="log-feed">
       <div class="log-empty">
         <span class="log-empty-icon">📭</span>
@@ -2257,6 +2287,7 @@ function switchView(name, btn) {
   if (name === 'analytics') loadAnalyticsView();
   if (name === 'bentos') loadBentosView();
   if (name === 'inbox') refreshInbox(true);
+  if (name === 'activity') refreshSetup();
 }
 
 // ── Toast ───────────────────────────────────────────────────────────────────
@@ -2644,6 +2675,7 @@ async function saveSettings() {
     });
     const data = await res.json();
     toast(data.message || 'Settings saved');
+    refreshSetup();
 
     if (settings.BUSINESS_NAME) {
       document.getElementById('biz-name').textContent = settings.BUSINESS_NAME;
@@ -2991,7 +3023,7 @@ async function saveSchedule() {
   if (!r.ok) return toast(d.error || 'Invalid schedule', true);
   schedState = d.schedule; renderSchedule(d);
   document.getElementById('sch-msg').textContent = 'Saved ' + new Date().toLocaleTimeString();
-  toast('Hours & holidays saved');
+  toast('Hours & holidays saved'); refreshSetup();
 }
 
 
@@ -3051,6 +3083,83 @@ function demoChips(inputId, label, chips, send) {
     demoChips('bento-ai-input', 'Try:', ['track revenue', 'show no-shows', 'busiest hours', 'walk-ins'], askBentoAI);
   } catch (e) {}
 })();
+
+
+// ── Setup checklist ─────────────────────────────────────────────────────────
+let setupCollapsed = (() => { try { return localStorage.getItem('hisho-setup-collapsed') === '1'; } catch (_) { return false; } })();
+let setupData = null;
+
+async function refreshSetup() {
+  try {
+    const d = await fetch('/admin/setup').then(r => r.json());
+    setupData = d;
+    renderSetup();
+  } catch (e) {}
+}
+
+function renderSetup() {
+  const el = document.getElementById('setup-card');
+  const d = setupData;
+  if (!el || !d || d.hidden) { if (el) el.style.display = 'none'; return; }
+  const pct = Math.round((d.requiredDone / d.requiredTotal) * 100);
+
+  // Dismissed, or finished and tucked away: a one-line reminder instead of the card.
+  if (d.dismissed || (setupCollapsed && !d.ready)) {
+    el.className = 'setup-mini';
+    el.style.display = 'flex';
+    el.innerHTML = d.ready && d.dismissed ? '' : `<span>${d.requiredDone} of ${d.requiredTotal} setup steps done</span><button class="setup-link" onclick="showSetup()">Show checklist</button>`;
+    if (d.ready && d.dismissed) el.style.display = 'none';
+    return;
+  }
+  el.className = 'setup-card' + (d.ready ? ' ready' : '');
+  el.style.display = 'block';
+  const steps = d.steps;
+  el.innerHTML = `
+    <div class="setup-head">
+      <span class="setup-title">${d.ready ? "🎉 You're set — Hisho is ready" : '👋 Getting started'}</span>
+      <span class="setup-count">${d.requiredDone} of ${d.requiredTotal} required done</span>
+      <span class="setup-bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></span>
+      <span class="grow"></span>
+      <button class="setup-link" onclick="collapseSetup()">Minimise</button>
+      <button class="setup-link" onclick="dismissSetup()" title="Hide this checklist">Hide</button>
+    </div>
+    <ul class="setup-steps">${steps.map(s => `
+      <li class="setup-step ${s.done ? 'done' : ''} ${s.id === d.nextId ? 'next' : ''}">
+        <span class="setup-check" aria-hidden="true">✓</span>
+        <div>
+          <div class="setup-name">${escHtml(s.title)}${s.optional ? '<em>optional</em>' : ''}</div>
+          ${s.done ? '' : `<div class="setup-desc">${escHtml(s.desc)}</div>
+          <button class="setup-go ${s.id === d.nextId ? '' : 'quiet'}" onclick="goSetup('${s.action.view}', '${s.action.anchor}')">${escHtml(s.action.label)} →</button>`}
+        </div>
+      </li>`).join('')}
+    </ul>`;
+}
+
+function goSetup(view, anchor) {
+  switchView(view, navBtnFor(view));
+  setTimeout(() => {
+    const t = document.querySelector(anchor);
+    if (!t) return;
+    t.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    t.classList.add('setup-pulse');
+    if (t.focus && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) t.focus({ preventScroll: true });
+    setTimeout(() => t.classList.remove('setup-pulse'), 3000);
+  }, 450);   // after the view's own data has loaded and laid out
+}
+function collapseSetup() { setupCollapsed = true; try { localStorage.setItem('hisho-setup-collapsed', '1'); } catch (_) {} renderSetup(); }
+function showSetup() {
+  setupCollapsed = false; try { localStorage.removeItem('hisho-setup-collapsed'); } catch (_) {}
+  if (setupData && setupData.dismissed) { fetch('/admin/setup/dismiss', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dismissed: false }) }); setupData.dismissed = false; }
+  renderSetup();
+}
+async function dismissSetup() {
+  await fetch('/admin/setup/dismiss', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dismissed: true }) });
+  if (setupData) setupData.dismissed = true;
+  renderSetup();
+  toast('Checklist hidden — bring it back any time from the Activity page');
+}
+refreshSetup();
+setInterval(() => { if (document.getElementById('view-activity').classList.contains('active')) refreshSetup(); }, 15000);
 
 function escHtml(str) {
   return String(str)
@@ -4037,19 +4146,8 @@ checkConnectivity();
 checkForUpdate();
 loadSettings();
 
-if (new URLSearchParams(location.search).get('firstrun')) {
-  switchView('settings', document.querySelector('[data-view="settings"]'));
-  document.body.insertAdjacentHTML('afterbegin', `
-    <div id="firstrun-banner" style="position:fixed;top:0;left:0;right:0;z-index:9999;
-      background:#14532d;border-bottom:1px solid var(--green);color:var(--text);
-      padding:9px 20px;font-size:13px;display:flex;align-items:center;gap:10px">
-      <span style="color:var(--green);font-weight:700">👋</span>
-      <span>Welcome! Fill in your settings below to get started — at minimum you need your WhatsApp token and LM Studio URL.</span>
-      <button onclick="this.parentElement.remove();document.getElementById('sidebar').style.marginTop=''"
-        style="margin-left:auto;background:none;border:none;color:var(--text-muted);cursor:pointer;font-size:16px">✕</button>
-    </div>`);
-  document.getElementById('sidebar').style.marginTop = '38px';
-}
+// First launch (?firstrun=1) lands on Activity, where the setup checklist walks through what's needed.
+if (new URLSearchParams(location.search).get('firstrun')) { showSetup(); }
 
 // ── Help system (Tooltips / Off / Tutorial) ─────────────────────────────────
 let helpMode = 'off';

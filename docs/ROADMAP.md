@@ -22,7 +22,7 @@ Suggestions agreed to be implemented. Tick items off as they ship.
 ## UX
 - [x] Group sidebar: Inbox / Assistant / Business / Insights, Settings pinned at the bottom
 - [x] Escalation inbox with sidebar badge ("Needs you") *(ideas: SLA timers / overdue highlighting, snooze, takeover mode that pauses the bot for that customer)*
-- [ ] First-run setup checklist
+- [x] First-run setup checklist *(ideas: a "go live" step that sends a test WhatsApp message to your phone, one-click sample data for a trial run)*
 - [ ] Command palette (Ctrl/Cmd+K)
 - [x] Show tool-call chips in the test chat *(also in Boss Chat; ideas: click a chip to open the booking / bento / gap it refers to)*
 - [ ] Per-conversation human-takeover toggle + typing indicator

@@ -21,6 +21,7 @@ const interactive = require("./interactive");
 const ctx = require("./context");
 const { basicAuth } = require("./auth");
 const { summarizeActions } = require("./action-summary");
+const setup = require("./setup");
 const demoSeed = require("./demo/seed");
 const demoSandbox = require("./demo/sandbox");
 const demoBrain = require("./demo/brain");
@@ -906,6 +907,7 @@ const PREVIEW_PHONE = "__preview__";
 app.post("/admin/simulate", async (req, res) => {
   const { message } = req.body;
   if (!message?.trim()) return res.status(400).json({ error: "message required" });
+  if (!db.getKV("setup-tested")) db.setKV("setup-tested", "1");   // ticks the "try it as a customer" setup step
 
   const session = getSession(PREVIEW_PHONE);
   session.history.push({ role: "user", content: message });
@@ -1074,6 +1076,37 @@ app.post("/admin/chat", async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// ── Setup checklist API ───────────────────────────────────────────────────────
+let llmProbe = { at: 0, ok: false };
+async function llmReachable() {
+  if (Date.now() - llmProbe.at < 20000) return llmProbe.ok;          // don't hammer LM Studio on every refresh
+  const base = process.env.LM_STUDIO_URL || "http://localhost:1234";
+  try { await axios.get(`${base}/v1/models`, { timeout: 1500 }); llmProbe = { at: Date.now(), ok: true }; }
+  catch (_) { llmProbe = { at: Date.now(), ok: false }; }
+  return llmProbe.ok;
+}
+
+app.get("/admin/setup", async (req, res) => {
+  if (DEMO) return res.json({ hidden: true });                      // the demo is already set up
+  const provider = process.env.LLM_PROVIDER || "local";
+  const result = setup.computeSteps({
+    businessName: process.env.BUSINESS_NAME,
+    services: process.env.SERVICES,
+    scheduleSaved: !!db.getKV("schedule"),
+    kbLength: loadKB().length,
+    testedChat: !!db.getKV("setup-tested"),
+    whatsapp: whatsappReady(),
+    ownerPhone: process.env.OWNER_PHONE,
+    llm: { provider, hasKey: !!process.env.LLM_API_KEY, reachable: provider === "local" ? await llmReachable() : false },
+  });
+  res.json({ ...result, hidden: false, dismissed: db.getKV("setup-dismissed") === "1" });
+});
+
+app.post("/admin/setup/dismiss", (req, res) => {
+  db.setKV("setup-dismissed", req.body?.dismissed === false ? "0" : "1");
+  res.json({ ok: true });
 });
 
 // ── Daily digest API ──────────────────────────────────────────────────────────

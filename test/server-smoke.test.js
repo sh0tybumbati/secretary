@@ -125,3 +125,8 @@ test("chats report what the AI did (chips data), for customers and the owner", a
   const plain = await call("POST", "/admin/simulate", { message: "Thanks!" });
   assert.deepEqual(plain.json.actions, []);
 });
+
+test("setup checklist is hidden in the demo and the dismiss endpoint works", async () => {
+  assert.deepEqual((await call("GET", "/admin/setup")).json, { hidden: true });
+  assert.equal((await call("POST", "/admin/setup/dismiss", { dismissed: true })).status, 200);
+});

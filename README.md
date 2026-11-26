@@ -96,6 +96,12 @@ When the bot can't answer a factual question it escalates, and the question land
   "💡 You already answered this" — one click drafts a clean KB entry from your reply (AI-tidied when a model is available) for you to edit and save.
 - Ask Boss Chat "what couldn't you answer this week?" or "add the parking answer" — it can list and resolve gaps for you.
 
+## Setup checklist
+
+The **Activity** page opens with a *Getting started* checklist that ticks itself off as you work — business details, hours & holidays,
+connecting an AI model, a few knowledge-base facts, and trying the Test Customer (WhatsApp and your phone number are optional until you
+go live). Each step's button jumps straight to the right field. Minimise or hide it any time; a one-line reminder stays until you do.
+
 ## Needs you (escalation inbox)
 
 When the bot hands a conversation to a human, it lands in **Needs you** and stays there — with the
