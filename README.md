@@ -301,3 +301,7 @@ Edit the `SYSTEM_PROMPT` in `index.js` to match the business:
 - Conversation history is kept in memory — restarts clear it
 - Max 20 messages per session to keep LM Studio fast
 - Max 300 tokens per reply — keeps responses WhatsApp-appropriate
+
+## Language
+
+The admin UI is available in English and 日本語. Pick one in Settings → Appearance → Language (or press Ctrl K and type "language"); *Auto* follows the browser. Phrases live in `public/i18n-ja.js` as `[english, 日本語]` pairs — add a pair to translate more, and add another dictionary file to support another language. The Japanese was machine-written and should be reviewed by a native speaker.

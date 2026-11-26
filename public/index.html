@@ -10,6 +10,9 @@
       var light = pref === 'light' || (pref === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches);
       document.documentElement.dataset.theme = light ? 'light' : 'dark';
       document.documentElement.dataset.themePref = pref;
+      var lp = localStorage.getItem('hisho-lang') || 'auto';
+      var ja = lp === 'ja' || (lp === 'auto' && /^ja/i.test(navigator.language || ''));
+      document.documentElement.lang = ja ? 'ja' : 'en';
     } catch (e) { document.documentElement.dataset.theme = 'dark'; }
   })();
 </script>
@@ -19,6 +22,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500&display=swap" rel="stylesheet">
 <style>
+  :root[lang="ja"] body, :root[lang="ja"] button, :root[lang="ja"] input, :root[lang="ja"] select, :root[lang="ja"] textarea {
+    font-family: 'Syne', 'Hiragino Sans', 'Yu Gothic UI', 'Yu Gothic', 'Noto Sans JP', 'Noto Sans CJK JP', Meiryo, sans-serif;
+  }
   :root {
     --void: #080a0f;
     --deep: #0d1117;
@@ -1866,6 +1872,12 @@
             <button role="radio" data-theme-pref="dark" onclick="setTheme('dark')">🌙 Dark</button>
           </div>
           <div class="field-hint" style="margin-top:8px">Auto follows your device's light/dark setting. Saved in this browser.</div>
+          <div class="section-label" style="margin-top:16px">Language</div>
+          <div class="theme-seg" role="radiogroup" aria-label="Language">
+            <button role="radio" data-lang-pref="auto" onclick="setLang('auto')">🖥 Auto</button>
+            <button role="radio" data-lang-pref="en" onclick="setLang('en')" data-no-i18n>English</button>
+            <button role="radio" data-lang-pref="ja" onclick="setLang('ja')" data-no-i18n>日本語</button>
+          </div>
         </div>
 
         <div class="settings-section full">
@@ -2647,6 +2659,8 @@ Please cancel at least 24 hours in advance." style="background:var(--void);borde
 </div>
 
 <script src="/fuzzy.js"></script>
+<script src="/i18n.js"></script>
+<script src="/i18n-ja.js"></script>
 <script>
 // ── Navigation ──────────────────────────────────────────────────────────────
 function switchView(name, btn) {
@@ -3571,6 +3585,7 @@ const PAL_ACTIONS = () => [
   { id: 'a:csv', title: 'Export calendar to CSV', icon: '⬇️', kw: 'download appointments backup', run: () => { switchView('calendar', navBtnFor('calendar')); loadCalendarAppointments().then(exportCalendarCSV); } },
   { id: 'a:reset-chat', title: 'Reset the test chat', icon: '🧹', kw: 'clear start over customer', run: () => { switchView('preview', navBtnFor('preview')); resetPreview(); } },
   { id: 'a:theme', title: 'Switch theme (auto / light / dark)', icon: '🌓', kw: 'dark mode light mode appearance colours', run: () => cycleTheme() },
+  { id: 'a:lang', title: 'Switch language (English / 日本語)', icon: '🌐', kw: 'japanese nihongo translate language', run: () => cycleLang() },
   { id: 'a:checklist', title: 'Show the setup checklist', icon: '✅', kw: 'getting started onboarding', run: () => { showSetup(); switchView('activity', navBtnFor('activity')); } },
   { id: 'a:tour', title: 'Start the guided tour', icon: '🎓', kw: 'tutorial help walkthrough', run: () => setHelpMode('tutorial') },
   ...(document.body.classList.contains('demo') ? [{ id: 'a:reset-demo', title: 'Reset the demo', icon: '↺', kw: 'restore sample data', run: () => resetDemo() }] : []),
@@ -3791,6 +3806,18 @@ function cycleTheme() {
 applyTheme(themePref());
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (themePref() === 'auto') applyTheme('auto'); });
 
+
+// ── Language (English / 日本語) ───────────────────────────────────────────────
+const i18nDom = HishoI18n.createDom(HishoI18n.createTranslator(HishoI18nJa), document);
+function langPref() { try { return localStorage.getItem('hisho-lang') || 'auto'; } catch (_) { return 'auto'; } }
+function resolveLang(pref) { return pref === 'ja' || (pref === 'auto' && /^ja/i.test(navigator.language || '')) ? 'ja' : 'en'; }
+function applyLang(pref) {
+  i18nDom.apply(resolveLang(pref));
+  document.querySelectorAll('[data-lang-pref]').forEach(b => b.setAttribute('aria-checked', b.dataset.langPref === pref ? 'true' : 'false'));
+}
+function setLang(pref) { try { localStorage.setItem('hisho-lang', pref); } catch (_) {} applyLang(pref); }
+function cycleLang() { setLang(resolveLang(langPref()) === 'ja' ? 'en' : 'ja'); }
+applyLang(langPref());
 
 // ── Data & backup ───────────────────────────────────────────────────────────
 const fmtBytes = n => n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
