@@ -130,3 +130,15 @@ test("setup checklist is hidden in the demo and the dismiss endpoint works", asy
   assert.deepEqual((await call("GET", "/admin/setup")).json, { hidden: true });
   assert.equal((await call("POST", "/admin/setup/dismiss", { dismissed: true })).status, 200);
 });
+
+test("command-palette search finds customers, bookings, gaps and bentos; empty query is empty", async () => {
+  const gaps = await call("GET", "/admin/search?q=bridal");
+  assert.equal(gaps.status, 200, gaps.text);
+  assert.ok(gaps.json.results.some((r) => r.type === "gap" && /bridal/i.test(r.title)));
+  const rev = await call("GET", "/admin/search?q=revenue");
+  assert.ok(rev.json.results.some((r) => r.type === "bento"));
+  const aiko = await call("GET", "/admin/search?q=" + encodeURIComponent("aiko haircut"));
+  assert.ok(aiko.json.results.some((r) => r.type === "appointment" && r.target.id && r.target.date));
+  assert.deepEqual((await call("GET", "/admin/search?q=")).json.results, []);
+  assert.deepEqual((await call("GET", "/admin/search?q=qqqqqqqq")).json.results, []);
+});

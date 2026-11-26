@@ -22,6 +22,7 @@ const ctx = require("./context");
 const { basicAuth } = require("./auth");
 const { summarizeActions } = require("./action-summary");
 const setup = require("./setup");
+const { searchEntities } = require("./search");
 const demoSeed = require("./demo/seed");
 const demoSandbox = require("./demo/sandbox");
 const demoBrain = require("./demo/brain");
@@ -1076,6 +1077,16 @@ app.post("/admin/chat", async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// ── Command palette search ────────────────────────────────────────────────────
+app.get("/admin/search", (req, res) => {
+  const q = String(req.query.q || "").slice(0, 80);
+  res.json({
+    results: searchEntities(q, {
+      appointments: loadAppointments(), escalations: loadEscalations(), gaps: loadPending(), bentos: loadBentos(),
+    }),
+  });
 });
 
 // ── Setup checklist API ───────────────────────────────────────────────────────

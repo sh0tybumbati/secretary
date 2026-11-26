@@ -96,6 +96,15 @@ When the bot can't answer a factual question it escalates, and the question land
   "💡 You already answered this" — one click drafts a clean KB entry from your reply (AI-tidied when a model is available) for you to edit and save.
 - Ask Boss Chat "what couldn't you answer this week?" or "add the parking answer" — it can list and resolve gaps for you.
 
+## Command palette
+
+Press **Ctrl/⌘ K** (or just **/**, or tap the 🔍 button in the sidebar) to search and jump anywhere:
+
+- **Pages and actions** — "cal" → Calendar, "holiday" → add a closure, "digest" → preview today's digest, "csv" → export the calendar.
+- **Your data** — customers, bookings ("aiko haircut", "cancelled", "dec 5"), open escalations, knowledge gaps and bentos.
+  Picking a booking opens it in the calendar; picking a customer opens their account.
+- Arrow keys to move, Enter to open, Esc to close. Recently used items come first next time.
+
 ## Setup checklist
 
 The **Activity** page opens with a *Getting started* checklist that ticks itself off as you work — business details, hours & holidays,
