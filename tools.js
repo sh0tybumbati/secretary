@@ -3,6 +3,7 @@
 const { resetReminderState } = require("./reminders");
 const bentos = require("./bentos");
 const sched = require("./schedule");
+const gapsLib = require("./gaps");
 
 function validateArgs(schema, args) {
   if (!schema || schema.type !== "object") return null;
@@ -71,6 +72,8 @@ function buildToolDefs(deps) {
     setDayHoursDef(deps),
     setServiceDurationDef(deps),
     setDailyDigestDef(deps),
+    listKbGapsDef(deps),
+    resolveKbGapDef(deps),
   ];
 }
 
@@ -221,15 +224,29 @@ function cancelAppointmentDef(deps) {
 function escalateDef(deps) {
   return {
     name: "escalate_to_human",
-    description: "Hand the conversation to a human team member when the customer is upset or the request is beyond you.",
+    description:
+      "Hand the conversation to a human team member when the customer is upset or the request is beyond you. " +
+      "Set kind to \"unknown\" when it is a factual question you cannot answer from the knowledge base (it is then added to the owner's list of knowledge gaps), " +
+      "or \"complaint\" for an upset customer or any other reason.",
     channels: ["customer"],
     parameters: {
       type: "object",
-      properties: { reason: { type: "string", description: "Short reason for escalation" } },
+      properties: {
+        reason: { type: "string", description: "Short reason for escalation" },
+        kind: { type: "string", description: "unknown | complaint" },
+      },
       required: ["reason"],
     },
     handler: async (args, ctx) => {
-      deps.pushPending({ question: args.reason, phone: ctx.phone, timestamp: new Date().toISOString() });
+      // Complaints aren't missing knowledge, so they stay out of the gap list.
+      if (args.kind !== "complaint") {
+        deps.pushPending({
+          question: (ctx.userText || "").trim() || args.reason, // the customer's actual words when we have them
+          reason: args.reason,
+          phone: ctx.phone,
+          timestamp: new Date().toISOString(),
+        });
+      }
       return { escalated: true };
     },
   };
@@ -521,6 +538,46 @@ function setDailyDigestDef(deps) {
       if (!Object.keys(change).length) return { error: "Provide enabled and/or time" };
       deps.applySettings(change);
       return { updated: true, ...change };
+    },
+  };
+}
+
+// ── Knowledge gaps (owner) ────────────────────────────────────────────────
+function listKbGapsDef(deps) {
+  return {
+    name: "list_kb_gaps",
+    description: "List questions customers asked that are not in the knowledge base yet, most-asked first. Use when the owner asks what the bot couldn't answer, or what to add to the knowledge base.",
+    channels: ["owner"],
+    parameters: { type: "object", properties: {} },
+    handler: async () => ({
+      gaps: deps.loadGaps().slice(0, 15).map((g) => ({
+        id: g.id, question: g.question, timesAsked: g.count || 1, customers: (g.askers || []).length || 1,
+        ownerAlreadyAnswered: deps.ownerAnswerFor ? deps.ownerAnswerFor(g) : undefined,
+      })),
+    }),
+  };
+}
+
+function resolveKbGapDef(deps) {
+  return {
+    name: "resolve_kb_gap",
+    description: "Answer a knowledge gap: saves the question and answer to the knowledge base and removes it from the gap list. Use the id from list_kb_gaps and the answer the owner gave.",
+    channels: ["owner"],
+    parameters: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Gap id from list_kb_gaps" },
+        answer: { type: "string", description: "The answer, exactly as the owner stated it" },
+      },
+      required: ["id", "answer"],
+    },
+    handler: async (args) => {
+      const gaps = deps.loadGaps();
+      const gap = gaps.find((g) => g.id === args.id);
+      if (!gap) return { error: "Gap not found" };
+      deps.appendKB(gapsLib.formatEntry(gap.question, args.answer));
+      deps.saveGaps(gaps.filter((g) => g.id !== args.id));
+      return { saved: true };
     },
   };
 }

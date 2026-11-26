@@ -8,7 +8,7 @@ Suggestions agreed to be implemented. Tick items off as they ship.
 - [ ] Google / Outlook two-way calendar sync
 - [ ] Multi-language replies (+ Japanese admin UI)
 - [x] Daily digest to the owner (today's bookings, escalations, unanswered questions) *(ideas: weekly summary, evening recap, digest of bentos, skip closed days, WhatsApp template messages so it works outside the 24h window)*
-- [ ] Knowledge-base gap finder (unanswered questions → one-click KB entries)
+- [x] Knowledge-base gap finder (unanswered questions → one-click KB entries) *(ideas: detect gaps from low-confidence answers, not only escalations; suggest KB rewrites when facts conflict; weekly 'top gaps' in the digest)*
 - [ ] WhatsApp quick-reply buttons / lists for time slots
 - [ ] Payments / deposits at booking
 - [ ] Backup & export (JSON, CSV, scheduled backups)

@@ -16,6 +16,7 @@ const bentos = require("./bentos");
 const esc = require("./escalations");
 const schedule = require("./schedule");
 const digest = require("./digest");
+const gapsLib = require("./gaps");
 
 const app = express();
 app.use(express.json());
@@ -125,7 +126,11 @@ function loadKB() {
 }
 
 function loadPending() {
-  try { return JSON.parse(db.getKV("pending-kb") || "[]"); } catch (_) { return []; }
+  let list = [];
+  try { list = JSON.parse(db.getKV("pending-kb") || "[]"); } catch (_) {}
+  const n = gapsLib.normalizeGaps(list, makeId);   // upgrades items saved by older versions
+  if (n.changed) savePending(n.list);
+  return n.list;
 }
 
 function savePending(items) {
@@ -179,9 +184,9 @@ function saveChatLog() {
   try { db.setKV("chat-log", JSON.stringify(chatLog, null, 2)); } catch (_) {}
 }
 
-function appendChatLog(phone, role, content) {
+function appendChatLog(phone, role, content, meta = {}) {
   if (!chatLog[phone]) chatLog[phone] = [];
-  chatLog[phone].push({ role, content, ts: new Date().toISOString() });
+  chatLog[phone].push({ role, content, ts: new Date().toISOString(), ...meta });
   if (chatLog[phone].length > 500) chatLog[phone] = chatLog[phone].slice(-500);
   saveChatLog();
 }
@@ -282,7 +287,7 @@ BOOKING & CALENDAR:
 - When a customer shares a lasting preference (e.g. "always mornings"), call save_customer_note.
 
 ESCALATION:
-- If the customer is upset, has a complaint, or asks something you cannot answer confidently, call escalate_to_human with a short reason, and tell them a team member will follow up.
+- If the customer is upset, has a complaint, or asks something you cannot answer confidently, call escalate_to_human with a short reason (kind="unknown" for a factual question you can't answer, kind="complaint" for an upset customer), and tell them a team member will follow up.
 
 TONE:
 - Warm, professional, concise
@@ -347,6 +352,9 @@ When the owner asks you to save/add/update something in the knowledge base:
 - For a genuinely new, standalone fact, call add_kb with just the raw fact.
 - When the new info updates, conflicts with, or merges into existing content, call replace_kb with the COMPLETE merged knowledge base.
 Only call these when the owner explicitly asks to save/add/update — not for normal conversation.
+
+KNOWLEDGE GAPS:
+When the owner asks what customers are asking that the knowledge base can't answer, call list_kb_gaps (most-asked first). When they give you an answer for one, call resolve_kb_gap with its id so it is saved and cleared. If a gap shows ownerAlreadyAnswered, offer to save that answer.
 
 DAILY DIGEST:
 The owner can get a morning WhatsApp summary (today's bookings, who needs them, yesterday's recap). Use set_daily_digest to turn it on/off or change the time.
@@ -474,7 +482,15 @@ function getEngineConfig() {
   };
 }
 
-function pushPending(item) { const p = loadPending(); p.push(item); savePending(p); }
+// Record something the bot couldn't answer. Repeats of the same question merge into one item.
+function pushPending(item) {
+  const r = gapsLib.recordGap(loadPending(), { question: item.question, reason: item.reason, phone: item.phone, id: makeId() });
+  savePending(r.list);
+}
+
+// What the owner wrote to the customers who asked this (used to draft a KB entry).
+const ownerAnswerFor = (gap) => gapsLib.ownerAnswerFor(gap, chatLog);
+const gapsRanked = () => gapsLib.rankGaps(loadPending());
 
 // ── Bentos storage ────────────────────────────────────────────────────────────
 function loadBentos() {
@@ -501,6 +517,7 @@ function applySettings(obj) {
 }
 
 const toolRegistry = createToolRegistry({
+  loadGaps: () => gapsRanked(), saveGaps: savePending, ownerAnswerFor,
   applySettings,
   getSchedule, saveSchedule,
   loadBentos, saveBentos, getBentoData,
@@ -575,7 +592,8 @@ async function runConversation({ messages, channel, phone, maxTokens = 600 }) {
     buildJson: () => buildJsonComplete(maxTokens),
   });
   const schemas = toolRegistry.schemasForChannel(channel);
-  const dispatch = (name, args) => toolRegistry.dispatch(name, args, { phone, channel });
+  const userText = [...messages].reverse().find((m) => m.role === "user")?.content || "";
+  const dispatch = (name, args) => toolRegistry.dispatch(name, args, { phone, channel, userText });
   const maxIterations = parseInt(process.env.MAX_TOOL_ITERATIONS || "4", 10);
   return runAgent({ messages, complete, dispatch, schemas, maxIterations });
 }
@@ -812,7 +830,7 @@ app.post("/admin/reply", async (req, res) => {
     // Add to session so the bot has context if the customer replies
     const session = getSession(to);
     session.history.push({ role: "assistant", content: message });
-    appendChatLog(to, "assistant", message);
+    appendChatLog(to, "assistant", message, { by: "owner" });
     logActivity({ type: "owner-reply", phone: to, reply: message });
     saveEscalations(esc.markHandledByPhone(loadEscalations(), to));
     res.json({ ok: true });
@@ -835,33 +853,47 @@ app.post("/admin/kb", (req, res) => {
 });
 
 app.get("/admin/kb/pending", (req, res) => {
-  const items = loadPending();
-  const enriched = items.map(p => ({
-    ...p,
-    recentChat: (chatLog[p.phone] || []).slice(-5),
+  const items = gapsRanked().map((g) => ({
+    ...g,
+    ownerAnswer: ownerAnswerFor(g),
+    recentChat: (chatLog[g.phone] || []).filter((m) => m.content && m.content.trim()).slice(-5),
   }));
-  res.json({ items: enriched, count: items.length });
+  res.json({ items, count: items.length });
 });
 
-app.post("/admin/kb/pending/:index/resolve", (req, res) => {
-  const { answer } = req.body;
+// Draft a KB answer from what the owner already told the customer (if anything).
+app.post("/admin/kb/pending/:id/draft", async (req, res) => {
+  const gap = loadPending().find((g) => g.id === req.params.id);
+  if (!gap) return res.status(404).json({ error: "not found" });
+  const owner = ownerAnswerFor(gap);
+  if (!owner) return res.json({ draft: "", source: "none" });
+  try {
+    const out = await callLLM([
+      { role: "system", content: "You turn a business owner's reply to a customer into a short, standalone knowledge-base answer. Write 1-3 plain sentences in the business's voice, no greeting or sign-off, keep every number, price and time exactly as given, and add nothing that isn't in the reply. Output only the answer text." },
+      { role: "user", content: `Customer question: ${gap.question}\n\nOwner's reply: ${owner}` },
+    ], 250, 0.2);
+    const draft = String(out || "").trim();
+    return res.json({ draft: draft || owner, source: draft ? "owner-reply+ai" : "owner-reply" });
+  } catch (_) {
+    return res.json({ draft: owner, source: "owner-reply" });   // no model available: use the reply as written
+  }
+});
+
+app.post("/admin/kb/pending/:id/resolve", (req, res) => {
+  const answer = String(req.body.answer || "").trim();
+  if (!answer) return res.status(400).json({ error: "answer required" });
   const items = loadPending();
-  const idx = parseInt(req.params.index);
-  if (idx < 0 || idx >= items.length) return res.status(404).json({ error: "not found" });
-  const item = items[idx];
-  const entry = `\n\n**Q: ${item.question}**\n${answer}`;
-  db.setKV("knowledge-base", (db.getKV("knowledge-base") || "") + entry);
-  items.splice(idx, 1);
-  savePending(items);
+  const gap = items.find((g) => g.id === req.params.id);
+  if (!gap) return res.status(404).json({ error: "not found" });
+  appendKB(gapsLib.formatEntry(gap.question, answer));
+  savePending(gapsLib.removeGap(items, gap.id).list);
   res.json({ ok: true });
 });
 
-app.delete("/admin/kb/pending/:index", (req, res) => {
-  const items = loadPending();
-  const idx = parseInt(req.params.index);
-  if (idx < 0 || idx >= items.length) return res.status(404).json({ error: "not found" });
-  items.splice(idx, 1);
-  savePending(items);
+app.delete("/admin/kb/pending/:id", (req, res) => {
+  const r = gapsLib.removeGap(loadPending(), req.params.id);
+  if (!r.removed) return res.status(404).json({ error: "not found" });
+  savePending(r.list);
   res.json({ ok: true });
 });
 
@@ -998,7 +1030,7 @@ app.post("/admin/escalations/:id/reply", async (req, res) => {
   try {
     await sendWhatsApp(item.phone, message);
     getSession(item.phone).history.push({ role: "assistant", content: message });
-    appendChatLog(item.phone, "assistant", message);
+    appendChatLog(item.phone, "assistant", message, { by: "owner" });
     logActivity({ type: "owner-reply", phone: item.phone, reply: message });
     // Replying resolves the item unless the owner asked to keep it open.
     if (req.body.markHandled !== false) saveEscalations(esc.markHandled(loadEscalations(), item.id, "owner-reply"));

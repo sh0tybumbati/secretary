@@ -63,6 +63,17 @@ Hisho messages customers automatically (Settings → Automation / Reminder messa
 - **Quick replies:** a customer replying just **C** confirms and **X** cancels; the owner is alerted on cancellations. Toggle with *Reply C / X to reminders*.
 - **Rescheduling** (by the customer or in the dashboard) resets reminders for the new time.
 
+## Knowledge gaps
+
+When the bot can't answer a factual question it escalates, and the question lands in **Knowledge Base → Knowledge gaps**:
+
+- It records the **customer's actual words** (not just the bot's note) and **merges repeats** — "is there parking?" and
+  "do you have parking nearby" become one item, "asked 3× · 2 customers", ranked most-asked first.
+- **Complaints** (upset customers, refunds) are escalated to your *Needs you* inbox but kept out of this list — they aren't missing knowledge.
+- **Learns from your replies:** if you already answered the customer (from *Needs you* or the Activity feed), the gap shows
+  "💡 You already answered this" — one click drafts a clean KB entry from your reply (AI-tidied when a model is available) for you to edit and save.
+- Ask Boss Chat "what couldn't you answer this week?" or "add the parking answer" — it can list and resolve gaps for you.
+
 ## Needs you (escalation inbox)
 
 When the bot hands a conversation to a human, it lands in **Needs you** and stays there — with the

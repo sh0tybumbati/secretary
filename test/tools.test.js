@@ -298,3 +298,27 @@ test("set_daily_digest validates and applies settings (owner only)", async () =>
   assert.match((await reg.dispatch("set_daily_digest", {}, o)).error, /Provide/);
   assert.equal(applied.length, 1);
 });
+
+test("escalate_to_human records the customer's actual question; complaints stay out of the gap list", async () => {
+  const pushed = [];
+  const reg = createToolRegistry(makeDeps({ pushPending: (i) => pushed.push(i) }));
+  const ctx = { phone: "111", channel: "customer", userText: "Do you do gluten free cakes?" };
+  await reg.dispatch("escalate_to_human", { reason: "not in KB", kind: "unknown" }, ctx);
+  assert.deepEqual([pushed[0].question, pushed[0].reason], ["Do you do gluten free cakes?", "not in KB"]);
+  const r = await reg.dispatch("escalate_to_human", { reason: "angry", kind: "complaint" }, ctx);
+  assert.equal(r.escalated, true);
+  assert.equal(pushed.length, 1);
+});
+
+test("kb gap tools: list (with owner answer) and resolve", async () => {
+  let gaps = [{ id: "g1", question: "Parking?", count: 3, askers: ["1", "2"] }, { id: "g2", question: "Gluten free?", count: 1, askers: ["3"] }];
+  const deps = makeDeps({ loadGaps: () => gaps, saveGaps: (v) => { gaps = v; }, ownerAnswerFor: (g) => (g.id === "g1" ? "Free behind the shop" : null) });
+  const reg = createToolRegistry(deps);
+  assert.ok(!reg.schemasForChannel("customer").some((t) => t.name === "list_kb_gaps"));
+  const l = await reg.dispatch("list_kb_gaps", {}, { channel: "owner" });
+  assert.deepEqual([l.gaps[0].id, l.gaps[0].timesAsked, l.gaps[0].customers, l.gaps[0].ownerAlreadyAnswered], ["g1", 3, 2, "Free behind the shop"]);
+  assert.equal((await reg.dispatch("resolve_kb_gap", { id: "nope", answer: "x" }, { channel: "owner" })).error, "Gap not found");
+  assert.equal((await reg.dispatch("resolve_kb_gap", { id: "g1", answer: "Free parking behind the shop." }, { channel: "owner" })).saved, true);
+  assert.equal(deps.state.kb, "**Q: Parking?**\nFree parking behind the shop.");
+  assert.deepEqual(gaps.map((g) => g.id), ["g2"]);
+});

@@ -1304,6 +1304,11 @@
   .sch-add { background: var(--surface); border: 1px dashed var(--border); border-radius: 8px; padding: 10px; margin-top: 8px; }
 
   .digest-preview { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; font-family: var(--sans); font-size: 13px; line-height: 1.55; white-space: pre-wrap; margin: 0; min-height: 120px; color: var(--text); }
+
+  .gap-count { color: var(--orange); font-weight: 600; }
+  .gap-reason { font-size: 11px; color: var(--text-muted); font-family: var(--mono); margin: -2px 0 8px; }
+  .gap-owner { background: var(--accent-dim); border: 1px solid var(--accent-glow); border-radius: 8px; padding: 8px 10px; margin: 0 0 10px; font-size: 12px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .gap-owner b { color: var(--accent); font-weight: 600; }
 </style>
 </head>
 <body>
@@ -1805,7 +1810,7 @@ Please cancel at least 24 hours in advance." style="background:var(--void);borde
       <!-- Pending questions from escalations -->
       <div style="max-width:820px" id="pending-section">
         <div style="font-family:var(--mono);font-size:10px;font-weight:500;color:var(--text-muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:12px">
-          Pending — Questions the bot couldn't answer
+          Knowledge gaps — questions the bot couldn't answer (most-asked first)
         </div>
         <div id="pending-list">
           <div style="color:var(--text-muted);font-size:13px;font-family:var(--mono);padding:20px 0">No pending questions</div>
@@ -3052,7 +3057,7 @@ async function loadKBView() {
     document.getElementById('strict-mode-toggle').checked = strictMode;
     loadedKB = content;
   } catch(e) {}
-  loadPendingItems();
+  loadPendingItems(true);
 }
 
 async function saveKB() {
@@ -3070,7 +3075,9 @@ async function saveKB() {
   }
 }
 
-async function loadPendingItems() {
+let gapSig = '';
+
+async function loadPendingItems(force) {
   try {
     const res = await fetch('/admin/kb/pending');
     const { items, count } = await res.json();
@@ -3078,18 +3085,28 @@ async function loadPendingItems() {
     if (count > 0) { badge.textContent = count; badge.classList.add('visible'); }
     else { badge.classList.remove('visible'); }
 
+    // Don't wipe an answer the owner is typing: re-render only on change, and never mid-edit.
+    const sig = JSON.stringify(items.map(g => [g.id, g.count, !!g.ownerAnswer]));
     const list = document.getElementById('pending-list');
+    const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('#pending-list');
+    if (!force && (sig === gapSig || typing)) return;
+    gapSig = sig;
+
     if (!items.length) {
-      list.innerHTML = '<div style="color:var(--text-muted);font-size:13px;font-family:var(--mono);padding:20px 0">No pending questions — escalated questions will appear here</div>';
+      list.innerHTML = '<div style="color:var(--text-muted);font-size:13px;font-family:var(--mono);padding:20px 0">No knowledge gaps — when the bot can\'t answer a question it will appear here</div>';
       return;
     }
-    list.innerHTML = items.map((item, i) => `
-      <div class="pending-item" id="pending-${i}">
+    list.innerHTML = items.map(item => `
+      <div class="pending-item" id="pending-${item.id}">
         <div class="pending-meta">
-          <span>${item.phone}</span>
-          <span>${new Date(item.timestamp).toLocaleString()}</span>
+          <span class="gap-count" title="Times customers asked this">${item.count > 1 ? `asked ${item.count}×` : 'asked once'}${(item.askers || []).length > 1 ? ` · ${item.askers.length} customers` : ''}</span>
+          <span>${escHtml(item.phone)}</span>
+          <span>last ${new Date(item.lastAt || item.timestamp).toLocaleString()}</span>
         </div>
         <div class="pending-question">${escHtml(item.question)}</div>
+        ${item.reason && item.reason !== item.question ? `<div class="gap-reason">Bot's note: ${escHtml(item.reason)}</div>` : ''}
+        ${item.ownerAnswer ? `<div class="gap-owner"><b>💡 You already answered this:</b> “${escHtml(item.ownerAnswer.length > 220 ? item.ownerAnswer.slice(0, 220) + '…' : item.ownerAnswer)}”
+          <button class="btn-answer" onclick="useOwnerAnswer('${item.id}')">Turn into KB entry</button></div>` : ''}
         ${item.recentChat && item.recentChat.length > 0 ? `
         <details class="pending-ctx">
           <summary>Recent messages (${item.recentChat.length})</summary>
@@ -3102,14 +3119,14 @@ async function loadPendingItems() {
           </div>
         </details>` : ''}
         <div class="pending-actions">
-          <button class="btn-answer" onclick="showAnswerForm(${i})">+ Add to KB</button>
-          <button class="btn-dismiss" onclick="dismissPending(${i})">Dismiss</button>
+          <button class="btn-answer" onclick="showAnswerForm('${item.id}')">+ Add to KB</button>
+          <button class="btn-dismiss" onclick="dismissPending('${item.id}')">Dismiss</button>
         </div>
-        <div class="answer-form" id="answer-form-${i}" style="display:none">
-          <textarea placeholder="Type the answer to add to the knowledge base..." id="answer-text-${i}"></textarea>
+        <div class="answer-form" id="answer-form-${item.id}" style="display:none">
+          <textarea placeholder="Type the answer to add to the knowledge base..." id="answer-text-${item.id}"></textarea>
           <div class="answer-form-actions">
-            <button class="btn-save-answer" onclick="resolveKB(${i})">Save to KB</button>
-            <button class="btn-cancel-answer" onclick="hideAnswerForm(${i})">Cancel</button>
+            <button class="btn-save-answer" onclick="resolveKB('${item.id}')">Save to KB</button>
+            <button class="btn-cancel-answer" onclick="hideAnswerForm('${item.id}')">Cancel</button>
           </div>
         </div>
       </div>
@@ -3117,26 +3134,40 @@ async function loadPendingItems() {
   } catch(e) {}
 }
 
-function showAnswerForm(idx) {
-  document.getElementById(`answer-form-${idx}`).style.display = 'flex';
-  document.getElementById(`pending-${idx}`).classList.add('resolving');
-  document.getElementById(`answer-text-${idx}`).focus();
+function showAnswerForm(id) {
+  document.getElementById(`answer-form-${id}`).style.display = 'flex';
+  document.getElementById(`pending-${id}`).classList.add('resolving');
+  document.getElementById(`answer-text-${id}`).focus();
 }
 
-function hideAnswerForm(idx) {
-  document.getElementById(`answer-form-${idx}`).style.display = 'none';
-  document.getElementById(`pending-${idx}`).classList.remove('resolving');
+function hideAnswerForm(id) {
+  document.getElementById(`answer-form-${id}`).style.display = 'none';
+  document.getElementById(`pending-${id}`).classList.remove('resolving');
 }
 
-async function resolveKB(idx) {
-  const answer = document.getElementById(`answer-text-${idx}`).value.trim();
+// Pre-fill the answer box from the owner's own reply (cleaned up by the AI when one is available).
+async function useOwnerAnswer(id) {
+  showAnswerForm(id);
+  const ta = document.getElementById(`answer-text-${id}`);
+  ta.value = 'Drafting from your reply…';
+  try {
+    const d = await fetch(`/admin/kb/pending/${id}/draft`, { method: 'POST' }).then(r => r.json());
+    ta.value = d.draft || '';
+    ta.focus();
+    if (d.draft) toast('Drafted from your reply — edit if needed, then save');
+  } catch (e) { ta.value = ''; toast('Could not draft', true); }
+}
+
+async function resolveKB(id) {
+  const answer = document.getElementById(`answer-text-${id}`).value.trim();
   if (!answer) return;
   try {
-    await fetch(`/admin/kb/pending/${idx}/resolve`, {
+    const r = await fetch(`/admin/kb/pending/${id}/resolve`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ answer })
     });
+    if (!r.ok) throw new Error((await r.json()).error || 'failed');
     toast('Added to knowledge base');
     loadKBView();
   } catch(e) {
@@ -3144,9 +3175,9 @@ async function resolveKB(idx) {
   }
 }
 
-async function dismissPending(idx) {
-  await fetch(`/admin/kb/pending/${idx}`, { method: 'DELETE' });
-  loadPendingItems();
+async function dismissPending(id) {
+  await fetch(`/admin/kb/pending/${id}`, { method: 'DELETE' });
+  loadPendingItems(true);
 }
 
 // Poll pending count every 10s
