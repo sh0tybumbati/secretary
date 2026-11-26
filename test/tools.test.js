@@ -341,3 +341,21 @@ test("offer_time_slots / offer_choices: flag what to attach, honour the buttons 
   assert.equal((await mk(false).dispatch("offer_choices", { options: "A|B" }, ctx)).offered, false);
   assert.ok(!createToolRegistry(makeDeps()).schemasForChannel("owner").some((t) => t.name === "offer_choices"));
 });
+
+test("busy time from another calendar blocks offering and booking (but is never saved as a booking)", async () => {
+  const sch = { weekly: { mon: [["09:00", "17:00"]], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] }, holidays: [], services: [], bufferMinutes: 0, afterHours: { mode: "ai", message: "" } };
+  const busy = [{ id: "busy-0", date: "2026-12-07", time: "10:00", minutes: 120, status: "booked", service: "__busy__", customerName: "Dentist", phone: "__busy__", external: true }];
+  const deps = makeDeps({ getSchedule: () => sch, loadBusyAwareAppointments: () => [...deps.loadAppointments(), ...busy] });
+  const reg = createToolRegistry(deps);
+  const ctx = { phone: "1", channel: "customer" };
+  const slots = (await reg.dispatch("check_availability", { date: "2026-12-07" }, ctx)).slots.map((s) => s.time);
+  assert.ok(slots.includes("09:00") && slots.includes("12:00") && !slots.includes("10:00") && !slots.includes("11:30"), slots.join(","));
+  const offered = (await reg.dispatch("offer_time_slots", { date: "2026-12-07" }, ctx)).slots.map((s) => s.time);
+  assert.ok(!offered.includes("10:30"));
+  assert.match((await reg.dispatch("book_appointment", { name: "A", service: "Cut", date: "2026-12-07", time: "10:30" }, ctx)).error, /not available/);
+  const ok = await reg.dispatch("book_appointment", { name: "A", service: "Cut", date: "2026-12-07", time: "12:00" }, ctx);
+  assert.equal(ok.booked, true);
+  assert.ok(deps.loadAppointments().every((a) => !a.external && a.phone !== "__busy__"), "busy entries are never persisted as appointments");
+  const mv = await reg.dispatch("reschedule_appointment", { id: ok.appointment.id, date: "2026-12-07", time: "11:00" }, ctx);
+  assert.match(mv.error, /not available/);
+});

@@ -74,7 +74,7 @@ Create a web service from this repo using the `Dockerfile`, set the env vars bel
 
 ## 3. Hosting a *real* instance online (not the demo)
 
-Hisho was designed to run on your own computer, where the dashboard has no login. **If you put a real instance on the internet, set `ADMIN_PASSWORD`**: the dashboard and every `/admin` API then require it (HTTP Basic auth, any username). `/webhook` and `/health` stay open so Meta can reach them.
+Hisho was designed to run on your own computer, where the dashboard has no login. **If you put a real instance on the internet, set `ADMIN_PASSWORD`**: the dashboard and every `/admin` API then require it (HTTP Basic auth, any username). `/webhook`, `/health` and the secret-token calendar feed (`/calendar/<token>.ics`) stay open so Meta and calendar apps can reach them.
 
 ```bash
 docker run -p 8080:8080 \

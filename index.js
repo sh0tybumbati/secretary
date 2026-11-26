@@ -27,6 +27,8 @@ const takeover = require("./takeover");
 const moveLib = require("./move");
 const backupLib = require("./backup");
 const safety = require("./safety");
+const ical = require("./ical");
+const crypto = require("crypto");
 const demoSeed = require("./demo/seed");
 const demoSandbox = require("./demo/sandbox");
 const demoBrain = require("./demo/brain");
@@ -304,6 +306,19 @@ function getSchedule() {
   return schedule.defaultSchedule(process.env.BUSINESS_HOURS || "Monday-Saturday, 9AM-6PM");
 }
 function saveSchedule(sch) { db.setKV("schedule", JSON.stringify(sch, null, 2)); }
+
+// ── Calendar sync (iCal) ──────────────────────────────────────────────────────
+const getBusy = () => { try { return JSON.parse(db.getKV("ics-sync") || "{}"); } catch (_) { return {}; } };
+function busyAppointments() {
+  const today = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  return ical.blocksToAppointments((getBusy().blocks || []).filter((b) => b.date >= today));
+}
+const loadAppointmentsWithBusy = () => [...loadAppointments(), ...busyAppointments()];
+function icsToken() {
+  let t = db.getKV("ics-token");
+  if (!t) { t = crypto.randomBytes(24).toString("hex"); db.setKV("ics-token", t); }
+  return t;
+}
 
 // ── Safety rails: block list + inbound guard ──────────────────────────────────
 const guard = safety.createGuard();
@@ -655,6 +670,7 @@ function applySettings(obj) {
 }
 
 const toolRegistry = createToolRegistry({
+  loadBusyAwareAppointments: () => loadAppointmentsWithBusy(),
   loadGaps: () => gapsRanked(), saveGaps: savePending, ownerAnswerFor,
   applySettings,
   getSchedule, saveSchedule,
@@ -750,9 +766,14 @@ app.get("/admin/appointments", (req, res) => {
   res.json(list);
 });
 
+// Dates and times are compared as text throughout, so a malformed one would silently break a booking.
+const badWhen = (b) => (b.date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(b.date))) ? "date must be YYYY-MM-DD"
+  : (b.time !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(b.time))) ? "time must be HH:MM (24-hour)" : null;
+
 app.post("/admin/appointments", (req, res) => {
   const { customerName, date, time } = req.body;
   if (!customerName || !date || !time) return res.status(400).json({ error: "customerName, date, time required" });
+  if (badWhen(req.body)) return res.status(400).json({ error: badWhen(req.body) });
   const list = loadAppointments();
   const appt = { id: makeId(), ...req.body, bookedByBot: false, createdAt: new Date().toISOString() };
   list.push(appt);
@@ -761,6 +782,7 @@ app.post("/admin/appointments", (req, res) => {
 });
 
 app.put("/admin/appointments/:id", (req, res) => {
+  if (badWhen(req.body)) return res.status(400).json({ error: badWhen(req.body) });
   const list = loadAppointments();
   const idx = list.findIndex(a => a.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: "not found" });
@@ -797,7 +819,7 @@ function moveTarget(req, res) {
 // What a drop would do: warnings (closed, clash…) and the note we'd offer to send the customer.
 app.get("/admin/appointments/:id/move-check", (req, res) => {
   const t = moveTarget(req, res); if (!t) return;
-  const check = moveLib.checkMove(getSchedule(), t.list, t.appt, t.to, parseInt(process.env.SLOT_MINUTES || "30", 10));
+  const check = moveLib.checkMove(getSchedule(), [...t.list, ...busyAppointments()], t.appt, t.to, parseInt(process.env.SLOT_MINUTES || "30", 10));
   const realCustomer = !!t.appt.phone && t.appt.phone !== PREVIEW_PHONE;
   res.json({
     unchanged: moveLib.sameSlot(t.appt, t.to),
@@ -1177,6 +1199,99 @@ app.get("/admin/search", (req, res) => {
     }),
   });
 });
+
+// ── Calendar sync API ─────────────────────────────────────────────────────────
+// OUT: a private .ics feed of Hisho's bookings to subscribe to from Google/Apple/Outlook.
+app.get("/calendar/:file", (req, res) => {
+  const m = /^([A-Za-z0-9]+)\.ics$/.exec(req.params.file);
+  if (DEMO || !m) return res.sendStatus(404);
+  const want = Buffer.from(icsToken()), got = Buffer.from(m[1]);
+  if (want.length !== got.length || !crypto.timingSafeEqual(want, got)) return res.sendStatus(404);   // same answer as "no such page"
+  const sch = getSchedule(), slot = parseInt(process.env.SLOT_MINUTES || "30", 10);
+  res.set({ "Content-Type": "text/calendar; charset=utf-8", "Cache-Control": "no-cache", "Content-Disposition": 'inline; filename="hisho.ics"' });
+  res.send(ical.buildFeed(loadAppointments(), { name: `${process.env.BUSINESS_NAME || "Hisho"} bookings`, minutesFor: (a) => schedule.serviceMinutes(sch, a.service, slot) }));
+});
+
+// IN: fetch the owner's calendar (a URL they typed) and keep its busy time.
+async function assertPublicUrl(url) {
+  if (process.env.ICS_ALLOW_PRIVATE === "true") return;
+  const host = new URL(url).hostname.replace(/^\[|\]$/g, "");
+  if (/^(localhost|.*\.local|.*\.internal|.*\.lan)$/i.test(host)) throw new Error("That address points at this computer or your local network.");
+  const addrs = await require("dns").promises.lookup(host, { all: true });
+  if (!addrs.length || addrs.some((a) => ical.isPrivateIp(a.address))) throw new Error("That address points at a private network, not a calendar service.");
+}
+
+async function fetchIcs(url) {
+  let target = url;
+  for (let hop = 0; hop < 4; hop++) {
+    await assertPublicUrl(target);
+    const r = await axios.get(target, { timeout: 10000, maxContentLength: 5 * 1024 * 1024, maxRedirects: 0, responseType: "text", validateStatus: (s) => s >= 200 && s < 400, headers: { "User-Agent": "Hisho-calendar-sync" } });
+    if (r.status >= 300) {
+      if (!r.headers.location) throw new Error("The calendar link redirected nowhere.");
+      target = new URL(r.headers.location, target).toString();      // each hop is re-checked
+      continue;
+    }
+    return String(r.data);
+  }
+  throw new Error("Too many redirects.");
+}
+
+let syncing = false;
+async function syncBusy() {
+  if (syncing) return getBusy();
+  syncing = true;
+  try {
+    const url = process.env.ICS_IMPORT_URL ? ical.normalizeUrl(process.env.ICS_IMPORT_URL) : null;
+    if (!url) { db.setKV("ics-sync", JSON.stringify({})); return {}; }
+    const status = { at: new Date().toISOString() };
+    try {
+      const now = new Date(), from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1), to = new Date(from.getTime() + 92 * 86400000);
+      const text = await fetchIcs(url);
+      if (!/BEGIN:VCALENDAR/.test(text)) throw new Error("That address didn't return a calendar (iCal) file.");
+      const p = ical.parseIcs(text, { from, to });
+      Object.assign(status, { ok: true, events: p.events, recurringSkipped: p.recurringSkipped, approxTimezones: p.approxTimezones, blocks: p.blocks.slice(0, 5000) });
+    } catch (err) {
+      const prev = getBusy();
+      Object.assign(status, { ok: false, error: err.response ? `The calendar server answered ${err.response.status}.` : err.message, blocks: prev.blocks || [], events: prev.events });   // keep the last good copy
+    }
+    db.setKV("ics-sync", JSON.stringify(status));
+    return status;
+  } finally { syncing = false; }
+}
+const icalStatus = () => { const b = getBusy(); return { configured: !!process.env.ICS_IMPORT_URL, at: b.at || null, ok: b.ok ?? null, error: b.error || null, events: b.events || 0, blocks: (b.blocks || []).length, recurringSkipped: b.recurringSkipped || 0, approxTimezones: b.approxTimezones || 0 }; };
+
+app.get("/admin/ical", (req, res) => {
+  if (DEMO) return demoOff(res);
+  const proto = req.get("x-forwarded-proto") || req.protocol, host = req.get("host");
+  const feed = `${proto}://${host}/calendar/${icsToken()}.ics`;
+  res.json({ feedUrl: feed, webcalUrl: feed.replace(/^https?:/, "webcal:"), importUrl: process.env.ICS_IMPORT_URL || "", status: icalStatus(), publiclyReachable: !/^(localhost|127\.|\[::1\]|192\.168\.|10\.)/.test(host) });
+});
+app.post("/admin/ical/reset-link", (req, res) => {
+  if (DEMO) return demoOff(res);
+  db.setKV("ics-token", crypto.randomBytes(24).toString("hex"));
+  res.json({ ok: true });
+});
+app.post("/admin/ical/import", async (req, res) => {
+  if (DEMO) return demoOff(res);
+  const raw = String(req.body?.url || "").trim();
+  if (raw && !ical.normalizeUrl(raw)) return res.status(400).json({ error: "That doesn't look like a web address (it should start with https:// or webcal://)." });
+  db.setSetting("ICS_IMPORT_URL", raw); process.env.ICS_IMPORT_URL = raw;
+  const st = await syncBusy();
+  if (raw && st.ok === false) return res.status(422).json({ error: st.error, status: icalStatus() });
+  res.json({ ok: true, status: icalStatus() });
+});
+app.post("/admin/ical/sync", async (req, res) => {
+  if (DEMO) return demoOff(res);
+  if (!process.env.ICS_IMPORT_URL) return res.status(400).json({ error: "No calendar address saved yet." });
+  const st = await syncBusy();
+  res.json({ ok: st.ok !== false, error: st.error || null, status: icalStatus() });
+});
+app.get("/admin/busy", (req, res) => {
+  const { from = "0000-00-00", to = "9999-99-99" } = req.query;
+  res.json((getBusy().blocks || []).filter((b) => b.date >= from && b.date <= to));
+});
+setTimeout(() => { if (!DEMO && process.env.ICS_IMPORT_URL) syncBusy(); }, parseInt(process.env.BUSY_STARTUP_DELAY_MS, 10) || 5000);
+setInterval(() => { if (!DEMO && process.env.ICS_IMPORT_URL) syncBusy(); }, 30 * 60 * 1000);
 
 // ── Backup, restore & export ──────────────────────────────────────────────────
 const backupDir = () => path.join(path.dirname(db.DATA_PATH), "backups");

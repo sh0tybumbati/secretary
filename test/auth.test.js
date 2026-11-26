@@ -27,5 +27,8 @@ test("middleware protects the dashboard and admin API but not the webhook or hea
   assert.equal(run("/admin/appointments", hdr("x", "pw")).next, true);
   assert.equal(run("/webhook", undefined).next, true);
   assert.equal(run("/health", undefined).next, true);
+  assert.equal(run("/calendar/abc123XYZ.ics", undefined).next, true, "calendar apps cannot send a password; the feed has its own token");
+  assert.equal(run("/calendar/../admin/backup.ics", undefined).status, 401);
+  assert.equal(run("/calendar/abc.ics/extra", undefined).status, 401);
   assert.equal(run("/webhooks-evil", undefined).status, 401);
 });

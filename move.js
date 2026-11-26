@@ -32,8 +32,9 @@ function checkMove(sch, appts, appt, to, slotMinutes = 30, now = new Date()) {
     warnings.push({ type: "hours", text: `Outside opening hours (${hrs}) — a ${dur}-minute ${appt.service || "appointment"} at ${time12(to.time)} wouldn't fit` });
   } else {
     const other = appts.find((a) => a.id !== appt.id && a.date === to.date && a.time && !["cancelled", "no-show"].includes(a.status) &&
-      start < toMin(a.time) + schedule.serviceMinutes(sch, a.service, slotMinutes) + buf && toMin(a.time) < start + dur + buf);
-    if (other) warnings.push({ type: "clash", text: `Overlaps ${other.customerName || "another booking"}'s ${other.service || "appointment"} at ${time12(other.time)}` });
+      start < toMin(a.time) + (typeof a.minutes === "number" ? a.minutes : schedule.serviceMinutes(sch, a.service, slotMinutes)) + buf && toMin(a.time) < start + dur + buf);
+    if (other && other.external) warnings.push({ type: "clash", text: `Overlaps “${other.customerName}” in your other calendar at ${time12(other.time)}` });
+    else if (other) warnings.push({ type: "clash", text: `Overlaps ${other.customerName || "another booking"}'s ${other.service || "appointment"} at ${time12(other.time)}` });
   }
   if (new Date(`${to.date}T${to.time}:00`) < now) warnings.push({ type: "past", text: "That time is in the past" });
   return { ok: warnings.length === 0, warnings };

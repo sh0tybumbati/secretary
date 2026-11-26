@@ -100,7 +100,7 @@ function bookAppointmentDef(deps) {
     handler: async (args, ctx) => {
       // When auto-confirm is off, record the booking as "pending" so it is
       // distinguishable in the dashboard (it still occupies the slot).
-      const check = sched.validateBooking(scheduleOf(deps), deps.loadAppointments(), args, deps.getConfig().slotMinutes || 30);
+      const check = sched.validateBooking(scheduleOf(deps), bookingsForChecks(deps), args, deps.getConfig().slotMinutes || 30);
       if (!check.ok) return { error: check.error };
       const status = deps.getConfig().autoConfirm ? "booked" : "pending";
       const appt = {
@@ -144,6 +144,9 @@ function lookupAppointmentDef(deps) {
 // ── check_availability ────────────────────────────────────────────────────
 // Structured schedule when the host provides one; otherwise derive it from the
 // legacy free-text business-hours setting.
+// Bookings plus busy time imported from the owner's other calendar, for deciding what's free.
+const bookingsForChecks = (deps) => (deps.loadBusyAwareAppointments ? deps.loadBusyAwareAppointments() : deps.loadAppointments());
+
 function scheduleOf(deps) {
   return deps.getSchedule ? deps.getSchedule() : sched.defaultSchedule(deps.getConfig().businessHours);
 }
@@ -163,7 +166,7 @@ function checkAvailabilityDef(deps) {
     },
     handler: async (args) => {
       const cfg = deps.getConfig();
-      const r = sched.availableSlots(scheduleOf(deps), args.date, deps.loadAppointments(), {
+      const r = sched.availableSlots(scheduleOf(deps), args.date, bookingsForChecks(deps), {
         service: args.service, slotMinutes: cfg.slotMinutes || 30,
       });
       if (r.closed) return { date: args.date, closed: true, reason: r.reason, slots: [] };
@@ -191,7 +194,7 @@ function rescheduleAppointmentDef(deps) {
       const list = deps.loadAppointments();
       const idx = list.findIndex((a) => a.id === args.id && a.phone === ctx.phone && a.status !== "cancelled");
       if (idx === -1) return { error: "Appointment not found for this customer" };
-      const check = sched.validateBooking(scheduleOf(deps), list, { date: args.date, time: args.time, service: list[idx].service, ignoreId: args.id }, deps.getConfig().slotMinutes || 30);
+      const check = sched.validateBooking(scheduleOf(deps), bookingsForChecks(deps), { date: args.date, time: args.time, service: list[idx].service, ignoreId: args.id }, deps.getConfig().slotMinutes || 30);
       if (!check.ok) return { error: check.error };
       list[idx] = resetReminderState({ ...list[idx], date: args.date, time: args.time });
       deps.saveAppointments(list);
@@ -607,7 +610,7 @@ function offerTimeSlotsDef(deps) {
     },
     handler: async (args) => {
       const cfg = deps.getConfig();
-      const r = sched.availableSlots(scheduleOf(deps), args.date, deps.loadAppointments(), { service: args.service, slotMinutes: cfg.slotMinutes || 30 });
+      const r = sched.availableSlots(scheduleOf(deps), args.date, bookingsForChecks(deps), { service: args.service, slotMinutes: cfg.slotMinutes || 30 });
       if (r.closed) return { offered: false, date: args.date, closed: true, reason: r.reason, note: "Closed that day — suggest another date." };
       if (!r.slots.length) return { offered: false, date: args.date, slots: [], note: "Fully booked that day — suggest another date." };
       if (!interactiveOn(deps)) return { offered: false, date: args.date, slots: r.slots.map((s) => s.time), note: "Buttons are off: list a few of these times in your message." };

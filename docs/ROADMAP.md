@@ -8,7 +8,7 @@ Suggestions agreed to be implemented. Tick items off as they ship.
 ## Features
 - [x] Appointment reminders — templates, catch-up after downtime, C/X quick replies, reset on reschedule *(first pass)*
 - [x] Business hours, holidays, per-service durations, buffer time, out-of-hours auto-reply *(ideas: per-staff/resource calendars, minimum notice and max-advance booking limits, recurring annual holidays, time zones)*
-- [ ] Google / Outlook two-way calendar sync
+- [x] Calendar sync via iCal: a private subscription feed out to Google/Apple/Outlook, and your other calendar's busy time in *(no OAuth needed. Still open: true two-way sync — creating Hisho bookings from events, writing back changes — which needs Google/Microsoft API access; monthly/yearly repeating events only block their first date)*
 - [ ] Multi-language replies (+ Japanese admin UI)
 - [x] Daily digest to the owner (today's bookings, escalations, unanswered questions) *(ideas: weekly summary, evening recap, digest of bentos, skip closed days, WhatsApp template messages so it works outside the 24h window)*
 - [x] Knowledge-base gap finder (unanswered questions → one-click KB entries) *(ideas: detect gaps from low-confidence answers, not only escalations; suggest KB rewrites when facts conflict; weekly 'top gaps' in the digest)*

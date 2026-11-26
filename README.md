@@ -96,6 +96,17 @@ When the bot can't answer a factual question it escalates, and the question land
   "💡 You already answered this" — one click drafts a clean KB entry from your reply (AI-tidied when a model is available) for you to edit and save.
 - Ask Boss Chat "what couldn't you answer this week?" or "add the parking answer" — it can list and resolve gaps for you.
 
+## Calendar sync (Google, Apple, Outlook)
+
+**Settings → Calendar sync** connects Hisho to the calendar you already use — with plain iCal links, so there's no sign-in or developer account involved:
+
+- **Bookings → your calendar.** Copy the private subscription link into Google Calendar (*Other calendars → From URL*), Apple Calendar (*New Calendar Subscription*) or Outlook (*Subscribe from web*).
+  Every booking shows up with its real length and moves or disappears when you change it in Hisho (calendar apps refresh every so often — Google can take hours). Cancelled bookings are left out. The link contains a secret, so treat it like a password; **Make a new link** revokes the old one.
+- **Your calendar → busy time.** Paste your calendar's private iCal address (Google: *Settings → your calendar → Integrate calendar → Secret address in iCal format*) and Hisho syncs it every 30 minutes. Times you're busy elsewhere are never offered or booked,
+  the calendar shows them as hatched blocks, and dragging a booking onto one warns you. "Free" and cancelled events are ignored; daily and weekly repeats are expanded.
+- **Honest limits:** monthly/yearly repeating events only block their first date (the panel tells you when that applies); events in other time zones are read at their own clock time; and Google/Outlook can only fetch your feed if Hisho is reachable online (the Cloudflare tunnel from the setup guide works) — Apple Calendar or Thunderbird on the same network can use it directly.
+- Safety: the importer refuses addresses on your own computer or private network, follows at most 3 redirects, and reads at most 5 MB. The imported calendar address is treated as a secret in backups.
+
 ## Safety rails
 
 Anyone with your WhatsApp number can message it, and every message can cost an AI reply. **Settings → Safety** (on by default) keeps that in check:

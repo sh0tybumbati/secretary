@@ -2,10 +2,10 @@
 // Hisho was built to run on your own computer, where anyone who can reach the page
 // already has your machine. If you host it online, set ADMIN_PASSWORD and the
 // dashboard (and every /admin API) asks for it via HTTP Basic auth. The WhatsApp
-// webhook and /health stay open — Meta has to reach them.
+// webhook, /health and the secret-token calendar feed stay open — Meta and calendar apps have to reach them.
 const crypto = require("crypto");
 
-const OPEN_PATHS = [/^\/webhook(\/|$)/, /^\/health$/];
+const OPEN_PATHS = [/^\/webhook(\/|$)/, /^\/health$/, /^\/calendar\/[A-Za-z0-9]+\.ics$/];   // the .ics feed carries its own secret token
 
 function safeEqual(a, b) {
   const ha = crypto.createHash("sha256").update(String(a)).digest();

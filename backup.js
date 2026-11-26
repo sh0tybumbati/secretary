@@ -7,7 +7,7 @@
 const APP = "hisho";
 const FORMAT = 1;
 
-const SECRET_SETTINGS = new Set(["LLM_API_KEY", "WHATSAPP_TOKEN", "VERIFY_TOKEN", "ADMIN_PASSWORD"]);
+const SECRET_SETTINGS = new Set(["LLM_API_KEY", "WHATSAPP_TOKEN", "VERIFY_TOKEN", "ADMIN_PASSWORD", "ICS_IMPORT_URL"]);   // a calendar's "secret address" is a credential
 const NEVER_RESTORE = new Set(["ADMIN_PASSWORD", "DEMO_MODE", "SECRETARY_DATA", "DEMO_LLM"]);   // deployment controls, not business data
 const KV_SHAPE = {          // keys we know the structure of → a corrupt file is rejected rather than half-restored
   appointments: "array", payments: "array", feedback: "array", escalations: "array", "pending-kb": "array",

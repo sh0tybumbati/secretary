@@ -1563,6 +1563,17 @@
   .sf-blocked-row .who { flex: 1; min-width: 0; } .sf-blocked-row small { display: block; color: var(--text-muted); font-family: var(--mono); font-size: 10.5px; }
   .btn-block { border-color: rgba(239,68,68,.35) !important; color: var(--red) !important; }
   .btn-block:hover { background: rgba(239,68,68,.1) !important; }
+
+  /* ── Calendar sync ── */
+  .ic-url { display: flex; gap: 8px; }
+  .ic-url input { flex: 1; min-width: 0; background: var(--raised); border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; color: var(--text); font-family: var(--mono); font-size: 11.5px; }
+  .ic-help { margin-top: 10px; font-size: 12.5px; color: var(--text-muted); }
+  .ic-help summary { cursor: pointer; font-weight: 600; color: var(--text-dim); }
+  .ic-help ul { margin: 8px 0 8px 18px; line-height: 1.7; }
+  .ic-ok { color: var(--green); } .ic-warn { color: var(--orange); } .ic-err { color: var(--red); }
+  .cal-busy { position: absolute; left: 2px; right: 2px; border-radius: 4px; border-left: 3px solid var(--text-muted); background: repeating-linear-gradient(135deg, var(--hatch) 0 6px, transparent 6px 12px), var(--raised); opacity: .92; font-family: var(--mono); font-size: 10px; color: var(--text-muted); padding: 2px 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; pointer-events: none; }
+  .cal-busy.all-day { opacity: .6; }
+  .cal-busy-chip { font-size: 10px; color: var(--text-muted); font-family: var(--mono); margin-top: 2px; }
 </style>
 </head>
 <body>
@@ -1923,6 +1934,40 @@
               <div class="sch-row" style="margin-top:6px">
                 <input type="text" id="sf-block-phone" placeholder="Phone number (with country code)" onkeydown="if(event.key==='Enter')addBlock()">
                 <button class="btn-csv" onclick="addBlock()">🚫 Block</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-section full bk-nodemo" id="ical-section">
+          <div class="section-label">Calendar sync</div>
+          <div class="bk-grid">
+            <div>
+              <div class="sch-sub">Show Hisho's bookings in your calendar</div>
+              <p class="bk-note">Subscribe to this private link in Google Calendar, Apple Calendar or Outlook. Every booking appears there, and moves or disappears when you change it here. Anyone with the link can see your bookings, so don't share it.</p>
+              <div class="ic-url"><input type="text" id="ic-feed" readonly onclick="this.select()" aria-label="Calendar subscription link"><button class="btn-csv" onclick="copyIcalFeed()">Copy</button></div>
+              <div class="bk-btns" style="margin-top:8px">
+                <a class="btn-csv" id="ic-webcal" href="#">📅 Open in my calendar app</a>
+                <button class="btn-csv" onclick="resetIcalLink()">🔄 Make a new link</button>
+              </div>
+              <div class="sch-hint" id="ic-reach" style="margin-top:8px;line-height:1.5"></div>
+              <details class="ic-help"><summary>How to add it</summary>
+                <ul>
+                  <li><b>Google Calendar:</b> Other calendars → <b>+</b> → <i>From URL</i> → paste the link.</li>
+                  <li><b>Apple Calendar:</b> File → <i>New Calendar Subscription…</i> → paste the link.</li>
+                  <li><b>Outlook:</b> Add calendar → <i>Subscribe from web</i> → paste the link.</li>
+                </ul>
+                <div class="sch-hint">Calendar apps refresh subscriptions every so often (Google can take several hours), so changes aren't instant.</div>
+              </details>
+            </div>
+            <div>
+              <div class="sch-sub">Block times when you're busy elsewhere</div>
+              <p class="bk-note">Paste your calendar's private iCal address and Hisho won't offer or book times that clash with your other events. In Google Calendar: Settings → your calendar → Integrate calendar → <i>Secret address in iCal format</i>.</p>
+              <div class="ic-url"><input type="text" id="ic-import" placeholder="https://calendar.google.com/calendar/ical/…/basic.ics" aria-label="Your calendar's iCal address"><button class="btn-csv" onclick="saveIcalImport()">Save &amp; sync</button></div>
+              <div class="sch-hint" id="ic-status" style="margin:8px 0;line-height:1.5"></div>
+              <div class="bk-btns">
+                <button class="btn-csv" onclick="syncIcalNow()">↻ Sync now</button>
+                <button class="btn-csv" onclick="clearIcalImport()">Stop syncing</button>
               </div>
             </div>
           </div>
@@ -2540,7 +2585,7 @@ function switchView(name, btn) {
   document.getElementById('view-' + name).classList.add('active');
   if (btn) btn.classList.add('active');
   if (name === 'chat') loadInstructions();
-  if (name === 'settings') { loadModels(true); loadSchedule(); loadBackups(); loadSafety(); }
+  if (name === 'settings') { loadModels(true); loadSchedule(); loadBackups(); loadSafety(); loadIcal(); }
   if (name === 'kb') loadKBView();
   if (name === 'accounts') loadAccountsView();
   if (name === 'calendar') loadCalendarAppointments();
@@ -3447,6 +3492,7 @@ const PAL_ACTIONS = () => [
   { id: 'a:boss', title: 'Tell Boss Chat something', icon: '💬', kw: 'instruction rule assistant', run: () => goSetup('chat', '#chat-input') },
   { id: 'a:kb', title: 'Add to the knowledge base', icon: '📚', kw: 'fact answer faq teach', run: () => goSetup('kb', '#kb-content') },
   { id: 'a:digest', title: "Preview today's digest", icon: '☀️', kw: 'morning summary owner', run: () => { goSetup('settings', '#digest-preview'); setTimeout(previewDigest, 700); } },
+  { id: 'a:ical', title: 'Calendar sync (Google / Apple / Outlook link)', icon: '🔗', kw: 'ical ics subscribe google calendar busy import', run: () => goSetup('settings', '#ical-section') },
   { id: 'a:safety', title: 'Safety limits & blocked numbers', icon: '🛡️', kw: 'spam flood rate limit block protect cost', run: () => goSetup('settings', '#safety-section') },
   { id: 'a:backup', title: 'Download a backup', icon: '💾', kw: 'save copy export data safe', run: () => downloadBackup() },
   { id: 'a:backups', title: 'Backups & restore', icon: '🗄️', kw: 'restore automatic history', run: () => goSetup('settings', '#backup-section') },
@@ -3800,6 +3846,62 @@ async function blockNumber(phone, name, skipConfirm) {
 async function unblock(phone) {
   await fetch('/admin/block/' + encodeURIComponent(phone), { method: 'DELETE' });
   toast('Unblocked'); loadSafety();
+}
+
+
+// ── Calendar sync ───────────────────────────────────────────────────────────
+function icalStatusText(s) {
+  if (!s.configured) return { cls: '', text: 'Not syncing yet.' };
+  if (s.ok === false) return { cls: 'ic-err', text: `⚠ Couldn't read your calendar: ${s.error}${s.blocks ? ` Using the last good copy (${s.blocks} busy blocks).` : ''}` };
+  if (s.ok === null) return { cls: '', text: 'Waiting for the first sync…' };
+  const parts = [`Synced ${ago(s.at)} · ${s.blocks} busy block${s.blocks === 1 ? '' : 's'} from ${s.events} event${s.events === 1 ? '' : 's'}`];
+  const notes = [];
+  if (s.recurringSkipped) notes.push(`${s.recurringSkipped} repeating event${s.recurringSkipped === 1 ? '' : 's'} (monthly/yearly rules) only blocks its first date`);
+  if (s.approxTimezones) notes.push('events in other time zones are read at their own clock time');
+  return { cls: notes.length ? 'ic-warn' : 'ic-ok', text: parts[0] + (notes.length ? '. Note: ' + notes.join('; ') + '.' : '.') };
+}
+
+async function loadIcal() {
+  if (document.body.classList.contains('demo')) return;
+  try {
+    const d = await fetch('/admin/ical').then(r => r.json());
+    document.getElementById('ic-feed').value = d.feedUrl;
+    document.getElementById('ic-webcal').href = d.webcalUrl;
+    document.getElementById('ic-reach').textContent = d.publiclyReachable ? ''
+      : "This address only works on this computer or network. Google Calendar and Outlook fetch the link from the internet, so they need Hisho to be reachable online (for example through the Cloudflare tunnel in the setup guide). Apple Calendar or Thunderbird on the same network can use it now.";
+    const imp = document.getElementById('ic-import');
+    if (document.activeElement !== imp) imp.value = d.importUrl || '';
+    const st = icalStatusText(d.status);
+    const el = document.getElementById('ic-status'); el.className = 'sch-hint ' + st.cls; el.textContent = st.text;
+  } catch (e) {}
+}
+function copyIcalFeed() {
+  const i = document.getElementById('ic-feed'); i.select();
+  (navigator.clipboard ? navigator.clipboard.writeText(i.value) : Promise.resolve(document.execCommand('copy'))).then(() => toast('Link copied'), () => toast('Press Ctrl/⌘ C to copy', true));
+}
+async function resetIcalLink() {
+  if (!confirm('Make a new link?\n\nThe old one stops working, so you will need to subscribe again in your calendar app.')) return;
+  await fetch('/admin/ical/reset-link', { method: 'POST' });
+  toast('New link made'); loadIcal();
+}
+async function saveIcalImport() {
+  const el = document.getElementById('ic-status'); el.className = 'sch-hint'; el.textContent = 'Reading your calendar…';
+  const r = await fetch('/admin/ical/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: document.getElementById('ic-import').value }) });
+  const d = await r.json();
+  if (!r.ok) { toast(d.error || 'Could not read that calendar', true); }
+  else toast('Calendar synced');
+  loadIcal();
+}
+async function syncIcalNow() {
+  const r = await fetch('/admin/ical/sync', { method: 'POST' });
+  const d = await r.json();
+  if (!r.ok || d.ok === false) toast(d.error || 'Sync failed', true); else toast('Synced');
+  loadIcal();
+}
+async function clearIcalImport() {
+  document.getElementById('ic-import').value = '';
+  await fetch('/admin/ical/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: '' }) });
+  toast('Stopped syncing'); loadIcal();
 }
 
 function escHtml(str) {
@@ -4401,12 +4503,14 @@ let appointments = [];
 let editingApptId = null;
 
 let calSchedule = null;
+let calBusy = {};   // busy time imported from the owner's other calendar, by date
 async function loadCalendarAppointments() {
   try {
     const res = await fetch('/admin/appointments');
     appointments = await res.json();
   } catch(e) { appointments = []; }
   try { calSchedule = (await fetch('/admin/schedule').then(r => r.json())).schedule; } catch (e) { calSchedule = null; }
+  try { calBusy = {}; (await fetch('/admin/busy').then(r => r.json())).forEach(b => (calBusy[b.date] ||= []).push(b)); } catch (e) { calBusy = {}; }
   renderCalendar();
 }
 
@@ -4625,6 +4729,13 @@ function renderMonth(body) {
       calMakeDraggable(tag, a);
       cell.appendChild(tag);
     });
+    if ((calBusy[ds] || []).length) {
+      const c = document.createElement('div');
+      c.className = 'cal-busy-chip';
+      c.textContent = '🔒 ' + calBusy[ds].length + ' busy';
+      c.title = calBusy[ds].map(b => b.summary).join(', ');
+      cell.appendChild(c);
+    }
     if (dayAppts.length > 3) {
       const more = document.createElement('div');
       more.className = 'cal-more';
@@ -4709,6 +4820,14 @@ function renderWeekDay(body) {
     (info.closed ? [] : info.intervals.slice().sort((x, y) => x[0] - y[0])).forEach(([a, b]) => { if (a > from) addClosedBand(col, from, a); from = Math.max(from, b); });
     if (from < 1440) addClosedBand(col, from, 1440, info.closed ? info.reason : null);
     calDropZone(col, ds, true);
+    (calBusy[ds] || []).forEach(b => {
+      const el = document.createElement('div');
+      el.className = 'cal-busy' + (b.allDay ? ' all-day' : '');
+      el.style.top = b.start + 'px'; el.style.height = Math.max(14, b.end - b.start) + 'px';
+      el.textContent = (b.allDay ? '' : '') + b.summary;
+      el.title = 'Busy — from your other calendar';
+      col.appendChild(el);
+    });
     for (let h = 0; h < 24; h++) {
       const line = document.createElement('div');
       line.className = 'cal-hour-line';

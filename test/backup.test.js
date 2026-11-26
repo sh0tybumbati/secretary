@@ -92,3 +92,9 @@ test("CSV: quoting, UTF-8 BOM, line endings, and spreadsheet-formula neutralisin
   assert.ok(csv.endsWith("\r\n"));
   assert.equal(csv.trim().split("\r\n").length, 2);
 });
+
+test("a calendar's secret iCal address is treated as a credential in backups", () => {
+  const b = B.buildBackup({ settings: { ICS_IMPORT_URL: "https://calendar.google.com/private-abc/basic.ics", BUSINESS_NAME: "x" }, kv: {} });
+  assert.deepEqual(Object.keys(b.settings), ["BUSINESS_NAME"]);
+  assert.equal(B.buildBackup({ settings: { ICS_IMPORT_URL: "https://x/y.ics" }, kv: {} }, { includeSecrets: true }).settings.ICS_IMPORT_URL, "https://x/y.ics");
+});

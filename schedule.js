@@ -160,9 +160,10 @@ function serviceMinutes(schedule, service, fallback = 30) {
   return sv ? sv.minutes : fallback;
 }
 
+// An entry may carry its own length (busy time imported from another calendar); bookings use their service's.
 function apptSpan(schedule, a, slotMinutes) {
   const start = toMin(a.time);
-  return [start, start + serviceMinutes(schedule, a.service, slotMinutes)];
+  return [start, start + (typeof a.minutes === "number" ? a.minutes : serviceMinutes(schedule, a.service, slotMinutes))];
 }
 
 function conflicts(schedule, appts, dateStr, startMin, endMin, ignoreId) {

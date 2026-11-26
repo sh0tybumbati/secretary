@@ -225,3 +225,15 @@ test("drag-to-reschedule: check warns, move applies, resets reminders, notifies,
   assert.equal((await call("POST", `/admin/appointments/${cancelled.id}/move`, { date: target, time: "10:00" })).status, 400);
   assert.equal((await call("POST", `/admin/appointments/${appt.id}/move`, { date: "bad", time: "10:00" })).status, 400);
 });
+
+test("manual appointments need a real date and a 24-hour time", async () => {
+  const ok = { customerName: "Valid", phone: "5559", service: "Cut", date: "2026-12-20", time: "09:30" };
+  assert.equal((await call("POST", "/admin/appointments", { ...ok, time: "00" })).status, 400);
+  assert.equal((await call("POST", "/admin/appointments", { ...ok, time: "9:30" })).status, 400);
+  assert.equal((await call("POST", "/admin/appointments", { ...ok, time: "25:00" })).status, 400);
+  assert.match((await call("POST", "/admin/appointments", { ...ok, date: "20-12-2026" })).json.error, /YYYY-MM-DD/);
+  const made = await call("POST", "/admin/appointments", ok);
+  assert.equal(made.status, 200);
+  assert.equal((await call("PUT", `/admin/appointments/${made.json.id}`, { time: "noon" })).status, 400);
+  assert.equal((await call("PUT", `/admin/appointments/${made.json.id}`, { time: "10:15", notes: "ok" })).status, 200);
+});
