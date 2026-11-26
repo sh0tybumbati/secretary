@@ -286,3 +286,15 @@ test("schedule owner tools: holiday with conflict warning, hours, durations", as
   assert.equal(cur.holidays.length, 0);
   assert.match((await reg.dispatch("get_schedule", {}, o)).summary, /Mon–Fri: 9am–6pm/);
 });
+
+test("set_daily_digest validates and applies settings (owner only)", async () => {
+  const applied = [];
+  const reg = createToolRegistry(makeDeps({ applySettings: (o) => applied.push(o) }));
+  assert.ok(!reg.schemasForChannel("customer").some((t) => t.name === "set_daily_digest"));
+  const o = { channel: "owner" };
+  assert.deepEqual(await reg.dispatch("set_daily_digest", { enabled: "true", time: "7:30" }, o), { updated: true, DIGEST_ENABLED: "true", DIGEST_TIME: "07:30" });
+  assert.match((await reg.dispatch("set_daily_digest", { time: "25:00" }, o)).error, /HH:MM/);
+  assert.match((await reg.dispatch("set_daily_digest", { enabled: "yes" }, o)).error, /true/);
+  assert.match((await reg.dispatch("set_daily_digest", {}, o)).error, /Provide/);
+  assert.equal(applied.length, 1);
+});

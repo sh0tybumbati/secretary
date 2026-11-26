@@ -1302,6 +1302,8 @@
   .sch-item .grow { flex: 1; } .sch-item .meta { color: var(--text-muted); font-family: var(--mono); font-size: 11px; }
   .sch-warn { color: var(--orange); font-size: 11px; font-family: var(--mono); }
   .sch-add { background: var(--surface); border: 1px dashed var(--border); border-radius: 8px; padding: 10px; margin-top: 8px; }
+
+  .digest-preview { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; font-family: var(--sans); font-size: 13px; line-height: 1.55; white-space: pre-wrap; margin: 0; min-height: 120px; color: var(--text); }
 </style>
 </head>
 <body>
@@ -1557,6 +1559,36 @@
               <input type="number" id="s-SLOT_MINUTES" min="5" step="5" placeholder="30" data-help="How long each appointment slot is, in minutes. The bot offers open times on this spacing (e.g. 30 = 9:00, 9:30, 10:00…).">
               <div class="field-hint">Availability slot length</div>
             </div>
+          </div>
+        </div>
+
+        <div class="settings-section full">
+          <div class="section-label">Daily digest</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start">
+            <div>
+              <div style="background:var(--raised);border:1px solid var(--border);border-radius:8px;padding:14px 16px;display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+                <div>
+                  <div style="font-size:13px;font-weight:600;margin-bottom:3px">Morning digest</div>
+                  <div style="font-family:var(--mono);font-size:10px;color:var(--text-muted)">WhatsApp summary to your Owner Phone</div>
+                </div>
+                <label class="toggle-wrap">
+                  <input type="checkbox" id="s-DIGEST_ENABLED" data-help="Each morning Hisho messages your Owner Phone: today's bookings, who needs you, and a recap of yesterday. It's sent once a day; if the app was off at that time it's sent when it starts (up to 6 hours late).">
+                  <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                </label>
+              </div>
+              <div class="field">
+                <label>Send at</label>
+                <input type="time" id="s-DIGEST_TIME" value="08:00" style="color-scheme:dark">
+                <div class="field-hint">Your computer's local time</div>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                <button class="btn-csv" onclick="previewDigest()">👁 Preview now</button>
+                <button class="btn-csv" onclick="sendDigestNow()">📨 Send me one now</button>
+                <span class="sch-hint" id="digest-msg"></span>
+              </div>
+              <div class="sch-hint" style="margin-top:10px;line-height:1.5">Tip: WhatsApp only delivers messages to you if you've messaged the business number in the last 24 hours (a Meta rule). Message it once a day, or use the Preview here.</div>
+            </div>
+            <pre id="digest-preview" class="digest-preview">Press “Preview now” to see what today's digest would say.</pre>
           </div>
         </div>
 
@@ -2351,11 +2383,11 @@ async function loadSettings() {
     const statusEl = document.getElementById('status-text');
     if (statusEl) statusEl.textContent = (s.WHATSAPP_TOKEN && s.WHATSAPP_PHONE_ID) ? 'live' : 'running · local';
     ['BUSINESS_NAME','SERVICES','BUSINESS_HOURS','WHATSAPP_TOKEN',
-     'WHATSAPP_PHONE_ID','VERIFY_TOKEN','OWNER_PHONE','LM_STUDIO_URL','PORT','SLOT_MINUTES','REMINDER_TEMPLATE_24H','REMINDER_TEMPLATE_1H'].forEach(k => {
+     'WHATSAPP_PHONE_ID','VERIFY_TOKEN','OWNER_PHONE','LM_STUDIO_URL','PORT','SLOT_MINUTES','REMINDER_TEMPLATE_24H','REMINDER_TEMPLATE_1H','DIGEST_TIME'].forEach(k => {
       const el = document.getElementById('s-' + k);
       if (el) el.value = s[k] || '';
     });
-    ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
+    ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','DIGEST_ENABLED','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
       const el = document.getElementById('s-' + k);
       if (el) el.checked = s[k] === 'true';
     });
@@ -2486,13 +2518,13 @@ async function saveSettings() {
   const keys = ['BUSINESS_NAME','SERVICES','BUSINESS_HOURS','WHATSAPP_TOKEN',
                  'WHATSAPP_PHONE_ID','VERIFY_TOKEN','OWNER_PHONE','LM_STUDIO_URL',
                  'LLM_PROVIDER','LLM_API_KEY','PORT','PREFERRED_LANGUAGE','SLOT_MINUTES',
-                 'REMINDER_TEMPLATE_24H','REMINDER_TEMPLATE_1H'];
+                 'REMINDER_TEMPLATE_24H','REMINDER_TEMPLATE_1H','DIGEST_TIME'];
   const settings = {};
   keys.forEach(k => {
     const el = document.getElementById('s-' + k);
     if (el) settings[k] = el.value;
   });
-  ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
+  ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','DIGEST_ENABLED','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
     const el = document.getElementById('s-' + k);
     if (el) settings[k] = el.checked ? 'true' : 'false';
   });
@@ -2861,6 +2893,25 @@ async function saveSchedule() {
   schedState = d.schedule; renderSchedule(d);
   document.getElementById('sch-msg').textContent = 'Saved ' + new Date().toLocaleTimeString();
   toast('Hours & holidays saved');
+}
+
+
+// ── Daily digest ────────────────────────────────────────────────────────────
+async function previewDigest() {
+  const el = document.getElementById('digest-preview'), msg = document.getElementById('digest-msg');
+  try {
+    const d = await fetch('/admin/digest/preview').then(r => r.json());
+    el.textContent = d.text;
+    msg.textContent = (d.ownerPhone ? '' : 'No Owner Phone set · ') + (d.whatsapp ? '' : 'WhatsApp not connected · ') + (d.lastSent ? 'last sent ' + d.lastSent : 'never sent');
+  } catch (e) { toast('Could not build preview', true); }
+}
+async function sendDigestNow() {
+  try {
+    const r = await fetch('/admin/digest/send', { method: 'POST' });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'failed');
+    toast('Digest sent to your phone');
+  } catch (e) { toast(e.message, true); }
 }
 
 function escHtml(str) {

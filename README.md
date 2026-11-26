@@ -25,6 +25,22 @@ computer — using a local model and the built-in **Test Customer**:
 To go live on WhatsApp later, fill in the WhatsApp fields (the indicator becomes
 **"live"**) and follow the steps below.
 
+## Daily digest
+
+Turn on **Settings → Daily digest** and Hisho WhatsApps your Owner Phone each morning:
+
+- today's bookings (with expected revenue, ⏳ pending and ✅ customer-confirmed marks)
+- what needs you: waiting escalations, bookings to confirm, unanswered Knowledge Base questions
+- yesterday's recap (messages, new bookings, cancellations, no-shows, average rating)
+- tomorrow at a glance, including closures and holidays
+
+It's sent once a day at your chosen time; if the app was off then, it goes out on startup (up to 6 hours late,
+never a day late). **Preview now** shows exactly what it would say, and **Send me one now** delivers a test
+without affecting the schedule. You can also tell Boss Chat: "send me a digest at 7:30".
+
+> WhatsApp only lets a business message you freely if you've messaged the business number in the last 24 hours
+> (a Meta rule that also affects escalation alerts). If the digest doesn't arrive, message the number once, or use Preview.
+
 ## Hours, holidays & durations
 
 **Settings → Hours & holidays** replaces the old free-text hours (which still seed it on first run):

@@ -70,6 +70,7 @@ function buildToolDefs(deps) {
     removeHolidayDef(deps),
     setDayHoursDef(deps),
     setServiceDurationDef(deps),
+    setDailyDigestDef(deps),
   ];
 }
 
@@ -489,6 +490,37 @@ function setServiceDurationDef(deps) {
       const services = [...cur.services.filter((s) => s.name.toLowerCase() !== args.service.trim().toLowerCase()), { name: args.service, minutes: args.minutes }];
       const res = saveValidated(deps, { ...cur, services, bufferMinutes: args.bufferMinutes ?? cur.bufferMinutes });
       return res.error ? res : { updated: true };
+    },
+  };
+}
+
+// ── Daily digest (owner) ──────────────────────────────────────────────────
+function setDailyDigestDef(deps) {
+  return {
+    name: "set_daily_digest",
+    description: "Turn the owner's daily morning WhatsApp digest on or off, and/or set the time it is sent.",
+    channels: ["owner"],
+    parameters: {
+      type: "object",
+      properties: {
+        enabled: { type: "string", description: "\"true\" or \"false\"" },
+        time: { type: "string", description: "HH:MM 24-hour, e.g. 08:00" },
+      },
+    },
+    handler: async (args) => {
+      const change = {};
+      if (args.enabled !== undefined) {
+        if (!["true", "false"].includes(args.enabled)) return { error: "enabled must be \"true\" or \"false\"" };
+        change.DIGEST_ENABLED = args.enabled;
+      }
+      if (args.time !== undefined) {
+        const m = /^(\d{1,2}):(\d{2})$/.exec(args.time);
+        if (!m || +m[1] > 23 || +m[2] > 59) return { error: "time must be HH:MM (24-hour)" };
+        change.DIGEST_TIME = `${m[1].padStart(2, "0")}:${m[2]}`;
+      }
+      if (!Object.keys(change).length) return { error: "Provide enabled and/or time" };
+      deps.applySettings(change);
+      return { updated: true, ...change };
     },
   };
 }

@@ -15,6 +15,7 @@ const reminders = require("./reminders");
 const bentos = require("./bentos");
 const esc = require("./escalations");
 const schedule = require("./schedule");
+const digest = require("./digest");
 
 const app = express();
 app.use(express.json());
@@ -347,6 +348,9 @@ When the owner asks you to save/add/update something in the knowledge base:
 - When the new info updates, conflicts with, or merges into existing content, call replace_kb with the COMPLETE merged knowledge base.
 Only call these when the owner explicitly asks to save/add/update — not for normal conversation.
 
+DAILY DIGEST:
+The owner can get a morning WhatsApp summary (today's bookings, who needs them, yesterday's recap). Use set_daily_digest to turn it on/off or change the time.
+
 SCHEDULE:
 When the owner mentions closures, holidays, changed opening hours or how long a service takes, use add_holiday / remove_holiday / set_day_hours / set_service_duration (get_schedule to review). If add_holiday reports conflicts, tell the owner which existing bookings are affected so they can reschedule or cancel them.
 
@@ -492,7 +496,12 @@ function getBentoData() {
   return { appointments: loadAppointments(), payments: loadPayments(), feedback: loadFeedback(), messages };
 }
 
+function applySettings(obj) {
+  for (const [k, v] of Object.entries(obj)) { db.setSetting(k, String(v)); process.env[k] = String(v); }
+}
+
 const toolRegistry = createToolRegistry({
+  applySettings,
   getSchedule, saveSchedule,
   loadBentos, saveBentos, getBentoData,
   loadAppointments, saveAppointments, makeId,
@@ -911,6 +920,19 @@ app.post("/admin/chat", async (req, res) => {
   }
 });
 
+// ── Daily digest API ──────────────────────────────────────────────────────────
+app.get("/admin/digest/preview", (req, res) => {
+  const { text, quiet } = buildOwnerDigest();
+  res.json({ text, quiet, ownerPhone: !!process.env.OWNER_PHONE, whatsapp: whatsappReady(), lastSent: db.getKV("digest-last-sent") || null });
+});
+
+app.post("/admin/digest/send", async (req, res) => {
+  if (!process.env.OWNER_PHONE) return res.status(400).json({ error: "Set your Owner Phone in Settings first" });
+  if (!whatsappReady()) return res.status(400).json({ error: "WhatsApp isn't connected (local mode) — preview only" });
+  try { await sendOwnerDigest({ mark: false }); res.json({ ok: true }); }
+  catch (err) { res.status(500).json({ error: err.message }); }
+});
+
 // ── Schedule API ──────────────────────────────────────────────────────────────
 function scheduleView(sch) {
   const appts = loadAppointments();
@@ -1126,6 +1148,8 @@ app.get("/admin/settings", (req, res) => {
     PORT: process.env.PORT || "3000",
     REMINDER_24H: process.env.REMINDER_24H ?? "true",
     REMINDER_1H: process.env.REMINDER_1H ?? "true",
+    DIGEST_ENABLED: process.env.DIGEST_ENABLED ?? "false",
+    DIGEST_TIME: process.env.DIGEST_TIME || "08:00",
     REMINDER_REPLIES: process.env.REMINDER_REPLIES ?? "true",
     REMINDER_TEMPLATE_24H: process.env.REMINDER_TEMPLATE_24H || reminders.DEFAULT_TEMPLATES["24h"],
     REMINDER_TEMPLATE_1H: process.env.REMINDER_TEMPLATE_1H || reminders.DEFAULT_TEMPLATES["1h"],
@@ -1351,6 +1375,47 @@ async function runReminderCheck() {
 }
 
 setInterval(runReminderCheck, 60 * 1000);
+
+// ── Daily digest ──────────────────────────────────────────────────────────────
+const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+const whatsappReady = () => !!(process.env.WHATSAPP_PHONE_ID && process.env.WHATSAPP_TOKEN);
+
+function buildOwnerDigest() {
+  return digest.buildDigest({
+    appointments: loadAppointments(),
+    escalations: loadEscalations(),
+    pendingKb: loadPending(),
+    messages: getBentoData().messages,
+    feedback: loadFeedback(),
+    schedule: getSchedule(),
+    businessName: process.env.BUSINESS_NAME || "",
+  });
+}
+
+async function sendOwnerDigest({ mark }) {
+  const { text } = buildOwnerDigest();
+  await sendWhatsApp(process.env.OWNER_PHONE, text);
+  if (mark) db.setKV("digest-last-sent", todayStr());
+  logActivity({ type: "digest", scheduled: !!mark });
+  return text;
+}
+
+let digestLastAttempt = 0;
+async function runDigestCheck() {
+  if (!digest.isDue({
+    enabled: process.env.DIGEST_ENABLED === "true",
+    time: process.env.DIGEST_TIME || "08:00",
+    lastSent: db.getKV("digest-last-sent"),
+  })) return;
+  if (!process.env.OWNER_PHONE || !whatsappReady()) return;
+  if (Date.now() - digestLastAttempt < 10 * 60000) return; // retry a failed send every 10 min, not every minute
+  digestLastAttempt = Date.now();
+  try { await sendOwnerDigest({ mark: true }); }
+  catch (err) { console.error("❌ Daily digest failed:", err.message); }
+}
+setInterval(runDigestCheck, 60 * 1000);
+
+
 
 
 // ── Start ─────────────────────────────────────────────────────────────────────

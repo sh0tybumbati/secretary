@@ -7,7 +7,7 @@ Suggestions agreed to be implemented. Tick items off as they ship.
 - [x] Business hours, holidays, per-service durations, buffer time, out-of-hours auto-reply *(ideas: per-staff/resource calendars, minimum notice and max-advance booking limits, recurring annual holidays, time zones)*
 - [ ] Google / Outlook two-way calendar sync
 - [ ] Multi-language replies (+ Japanese admin UI)
-- [ ] Daily digest to the owner (today's bookings, escalations, unanswered questions)
+- [x] Daily digest to the owner (today's bookings, escalations, unanswered questions) *(ideas: weekly summary, evening recap, digest of bentos, skip closed days, WhatsApp template messages so it works outside the 24h window)*
 - [ ] Knowledge-base gap finder (unanswered questions → one-click KB entries)
 - [ ] WhatsApp quick-reply buttons / lists for time slots
 - [ ] Payments / deposits at booking
