@@ -13,6 +13,7 @@ const nativeT = require("./llm/transport-native");
 const db = require("./db");
 const reminders = require("./reminders");
 const bentos = require("./bentos");
+const esc = require("./escalations");
 
 const app = express();
 app.use(express.json());
@@ -199,6 +200,12 @@ function loadFeedback() {
 function saveFeedback(list) {
   db.setKV("feedback", JSON.stringify(list, null, 2));
 }
+
+// ── Escalation inbox storage ──────────────────────────────────────────────────
+function loadEscalations() {
+  try { return JSON.parse(db.getKV("escalations") || "[]"); } catch (_) { return []; }
+}
+function saveEscalations(list) { db.setKV("escalations", JSON.stringify(list, null, 2)); }
 
 // ── Activity log (last 100 entries) ──────────────────────────────────────────
 const activityLog = [];
@@ -778,7 +785,9 @@ app.post("/admin/reply", async (req, res) => {
     // Add to session so the bot has context if the customer replies
     const session = getSession(to);
     session.history.push({ role: "assistant", content: message });
+    appendChatLog(to, "assistant", message);
     logActivity({ type: "owner-reply", phone: to, reply: message });
+    saveEscalations(esc.markHandledByPhone(loadEscalations(), to));
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -879,6 +888,57 @@ app.post("/admin/chat", async (req, res) => {
     }
 
     res.json({ reply, instructionSaved: isInstruction, kbAdded });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ── Escalation inbox API ──────────────────────────────────────────────────────
+function customerName(phone) {
+  const a = loadAppointments().filter((x) => x.phone === phone && x.customerName)
+    .sort((x, y) => (y.createdAt || "").localeCompare(x.createdAt || ""))[0];
+  return a ? a.customerName : "";
+}
+
+app.get("/admin/escalations", (req, res) => {
+  const list = esc.sortInbox(loadEscalations());
+  res.json({
+    open: esc.openCount(list),
+    items: list.map((e) => ({
+      ...e,
+      name: customerName(e.phone),
+      thread: (chatLog[e.phone] || []).filter((m) => m.content && m.content.trim()).slice(-6).map((m) => ({ role: m.role, content: m.content, ts: m.ts })),
+    })),
+  });
+});
+
+app.post("/admin/escalations/:id/handle", (req, res) => {
+  const list = loadEscalations();
+  if (!list.some((e) => e.id === req.params.id)) return res.status(404).json({ error: "not found" });
+  saveEscalations(esc.markHandled(list, req.params.id, "manual"));
+  res.json({ ok: true });
+});
+
+app.post("/admin/escalations/:id/reopen", (req, res) => {
+  const list = loadEscalations();
+  if (!list.some((e) => e.id === req.params.id)) return res.status(404).json({ error: "not found" });
+  saveEscalations(esc.reopen(list, req.params.id));
+  res.json({ ok: true });
+});
+
+app.post("/admin/escalations/:id/reply", async (req, res) => {
+  const item = loadEscalations().find((e) => e.id === req.params.id);
+  if (!item) return res.status(404).json({ error: "not found" });
+  const message = String(req.body.message || "").trim();
+  if (!message) return res.status(400).json({ error: "message required" });
+  try {
+    await sendWhatsApp(item.phone, message);
+    getSession(item.phone).history.push({ role: "assistant", content: message });
+    appendChatLog(item.phone, "assistant", message);
+    logActivity({ type: "owner-reply", phone: item.phone, reply: message });
+    // Replying resolves the item unless the owner asked to keep it open.
+    if (req.body.markHandled !== false) saveEscalations(esc.markHandled(loadEscalations(), item.id, "owner-reply"));
+    res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1136,8 +1196,15 @@ app.post("/webhook", async (req, res) => {
     session.history.push({ role: "assistant", content: cleanReply });
     appendChatLog(from, "assistant", cleanReply);
 
-    const needsEscalation = result.actions.some((a) => a.name === "escalate_to_human");
+    const escalation = result.actions.find((a) => a.name === "escalate_to_human");
+    const needsEscalation = !!escalation;
     logActivity({ type: "message", phone: from, incomingText, reply: cleanReply, escalated: needsEscalation });
+    if (needsEscalation) {
+      const rec = esc.recordEscalation(loadEscalations(), {
+        phone: from, reason: escalation.args?.reason, message: incomingText, id: makeId(),
+      });
+      saveEscalations(rec.list);
+    }
 
     try {
       await sendWhatsApp(from, cleanReply);

@@ -35,6 +35,16 @@ Hisho messages customers automatically (Settings → Automation / Reminder messa
 - **Quick replies:** a customer replying just **C** confirms and **X** cancels; the owner is alerted on cancellations. Toggle with *Reply C / X to reminders*.
 - **Rescheduling** (by the customer or in the dashboard) resets reminders for the new time.
 
+## Needs you (escalation inbox)
+
+When the bot hands a conversation to a human, it lands in **Needs you** and stays there — with the
+reason, the recent chat, and a reply box — until it's handled. The sidebar badge counts what's
+still waiting, and repeat messages from the same customer fold into one item.
+
+- **Reply** from the inbox (sent via WhatsApp); it's marked handled automatically unless you untick the box.
+- Replying from anywhere else (the Activity feed's Reply button) also closes the item.
+- **Mark handled / Reopen** manually; handled items are kept for 30 days.
+
 ## Bentos
 
 The **Bentos** page is a board of small metric widgets (today's bookings, next-7-days load,

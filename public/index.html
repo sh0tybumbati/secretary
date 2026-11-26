@@ -1261,6 +1261,25 @@
   .bento-log { display: flex; gap: 6px; margin-top: 6px; }
   .bento-log button { background: var(--raised); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 3px 10px; cursor: pointer; font-size: 12px; }
   .bento-ai-tag { font-size: 9px; color: var(--accent); }
+
+  /* ── Escalation inbox ── */
+  .inbox-body { padding: 20px 24px 40px; overflow-y: auto; flex: 1; display: flex; flex-direction: column; gap: 14px; }
+  .inbox-card { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--orange); border-radius: 10px; padding: 14px 16px; }
+  .inbox-card.handled { border-left-color: var(--green); opacity: .8; }
+  .inbox-top { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  .inbox-who { font-weight: 700; font-size: 14px; }
+  .inbox-phone, .inbox-age { font-family: var(--mono); font-size: 11px; color: var(--text-muted); }
+  .inbox-age { margin-left: auto; }
+  .inbox-reason { margin: 6px 0 10px; font-size: 13px; }
+  .inbox-reason b { color: var(--orange); font-weight: 600; }
+  .inbox-thread { background: var(--raised); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; max-height: 170px; overflow-y: auto; font-size: 12px; }
+  .inbox-msg.user { color: var(--text); } .inbox-msg.assistant { color: var(--text-muted); }
+  .inbox-reply { display: flex; gap: 8px; margin-top: 10px; align-items: flex-end; flex-wrap: wrap; }
+  .inbox-reply textarea { flex: 1; min-width: 220px; background: var(--raised); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; color: var(--text); font-family: var(--sans); font-size: 13px; resize: vertical; min-height: 40px; }
+  .inbox-reply textarea:focus { outline: none; border-color: var(--accent); }
+  .inbox-actions { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-size: 12px; color: var(--text-muted); flex-wrap: wrap; }
+  .inbox-actions label { display: flex; gap: 5px; align-items: center; cursor: pointer; }
+  .inbox-empty { color: var(--text-muted); font-family: var(--mono); font-size: 12px; text-align: center; padding: 60px 0; }
 </style>
 </head>
 <body>
@@ -1279,13 +1298,19 @@
     </div>
   </div>
   <div class="sidebar-nav">
-    <button class="nav-btn active" data-view="activity" onclick="switchView('activity', this)" data-help="Live Activity — a real-time feed of every customer message and the bot's reply. Red badge = a conversation was escalated to you.">
+    <button class="nav-btn" data-view="inbox" onclick="switchView('inbox', this)" data-help="Needs you — conversations the bot handed to you (upset customer, something it couldn't answer). The badge counts the ones still waiting. Reply right here, then they're marked handled.">
+      <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+        <path d="M2 9l2-6h8l2 6v4H2V9z" stroke-linejoin="round"/><path d="M2 9h3.5l1 1.5h3L11 9h3" stroke-linejoin="round"/>
+      </svg>
+      Needs you
+      <span class="nav-badge" id="needs-badge"></span>
+    </button>
+    <button class="nav-btn active" data-view="activity" onclick="switchView('activity', this)" data-help="Live Activity — a real-time feed of every customer message and the bot's reply. Escalations are in the Needs you inbox.">
       <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
         <rect x="1" y="1" width="14" height="14" rx="2"/>
         <path d="M4 8h2M4 11h6M4 5h8" stroke-linecap="round"/>
       </svg>
       Activity
-      <span class="nav-badge" id="escalation-badge">!</span>
     </button>
     <button class="nav-btn" data-view="chat" onclick="switchView('chat', this)" data-help="Boss Chat — talk privately to your AI assistant. Give it standing instructions (e.g. 'always ask for email') and it remembers them for all customers.">
       <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -1370,6 +1395,21 @@
         No messages yet — waiting for customers
       </div>
     </div>
+  </div>
+
+  <!-- Needs you (escalation inbox) -->
+  <div class="view" id="view-inbox">
+    <div class="view-header" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+      <div>
+        <div class="view-title" data-help="Every conversation the bot escalated to you. Open ones stay here until you reply or mark them handled — nothing gets lost when you close the app.">Needs you</div>
+        <div class="view-subtitle" id="inbox-subtitle">Conversations waiting for a human</div>
+      </div>
+      <div class="cal-view-group">
+        <button class="cal-view-btn active" data-f="open" onclick="setInboxFilter('open')">Open</button>
+        <button class="cal-view-btn" data-f="handled" onclick="setInboxFilter('handled')">Handled</button>
+      </div>
+    </div>
+    <div class="inbox-body" id="inbox-list"></div>
   </div>
 
   <!-- Boss Chat -->
@@ -2014,6 +2054,7 @@ function switchView(name, btn) {
   if (name === 'broadcast') loadBroadcastStats();
   if (name === 'analytics') loadAnalyticsView();
   if (name === 'bentos') loadBentosView();
+  if (name === 'inbox') refreshInbox(true);
 }
 
 // ── Toast ───────────────────────────────────────────────────────────────────
@@ -2028,8 +2069,6 @@ function toast(msg, isError) {
 
 // ── Activity Log ────────────────────────────────────────────────────────────
 let lastLogLen = 0;
-let escalationCount = 0;
-let lastEscalationCount = 0;
 
 if ('Notification' in window && Notification.permission === 'default') {
   Notification.requestPermission();
@@ -2049,23 +2088,6 @@ async function refreshLog() {
       feed.innerHTML = '<div class="log-empty"><span class="log-empty-icon">📭</span>No messages yet — waiting for customers</div>';
       return;
     }
-
-    const newEsc = msgs.filter(e => e.escalated).length;
-    const badge = document.getElementById('escalation-badge');
-    if (newEsc > 0) {
-      badge.textContent = newEsc;
-      badge.classList.add('visible');
-    } else {
-      badge.classList.remove('visible');
-    }
-    if (newEsc > lastEscalationCount && Notification.permission === 'granted') {
-      const newest = msgs.filter(e => e.escalated).at(-1);
-      new Notification('⚠️ Hisho — Escalation', {
-        body: `Customer ${newest?.phone || ''} needs your attention`,
-        tag: 'hisho-escalation',
-      });
-    }
-    lastEscalationCount = newEsc;
 
     feed.innerHTML = msgs.map((e, i) => {
       const time = new Date(e.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -2571,6 +2593,109 @@ function logBentoPrompt(id) {
   const v = parseFloat(prompt('Value to add:'));
   if (isFinite(v)) logBento(id, v);
 }
+
+
+// ── Escalation inbox ────────────────────────────────────────────────────────
+let inboxFilter = 'open';
+let inboxData = { open: 0, items: [] };
+let inboxSig = '';
+let lastOpenIds = null;
+
+function ago(iso) {
+  const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  if (m < 1) return 'just now';
+  if (m < 60) return m + 'm ago';
+  if (m < 1440) return Math.round(m / 60) + 'h ago';
+  return Math.round(m / 1440) + 'd ago';
+}
+
+async function refreshInbox(force) {
+  try {
+    const d = await fetch('/admin/escalations').then(r => r.json());
+    inboxData = d;
+    const badge = document.getElementById('needs-badge');
+    badge.textContent = d.open;
+    badge.classList.toggle('visible', d.open > 0);
+
+    const openIds = d.items.filter(e => e.status === 'open').map(e => e.id);
+    if (lastOpenIds !== null && 'Notification' in window && Notification.permission === 'granted') {
+      const fresh = d.items.find(e => e.status === 'open' && !lastOpenIds.includes(e.id));
+      if (fresh) new Notification('⚠️ Hisho — Needs you', { body: `${fresh.name || fresh.phone}: ${fresh.reason}`, tag: 'hisho-escalation' });
+    }
+    lastOpenIds = openIds;
+
+    const view = document.getElementById('view-inbox');
+    if (!view.classList.contains('active')) return;
+    // Don't wipe a half-typed reply: only re-render when something changed and the owner isn't typing.
+    const sig = JSON.stringify(d.items.map(e => [e.id, e.status, e.count, e.lastAt])) + inboxFilter;
+    const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('#inbox-list');
+    if (!force && (sig === inboxSig || typing)) return;
+    inboxSig = sig;
+    renderInbox();
+  } catch (e) {}
+}
+
+function renderInbox() {
+  const items = inboxData.items.filter(e => e.status === inboxFilter);
+  document.getElementById('inbox-subtitle').textContent = inboxData.open
+    ? `${inboxData.open} waiting for you` : 'All caught up';
+  const list = document.getElementById('inbox-list');
+  if (!items.length) {
+    list.innerHTML = `<div class="inbox-empty">${inboxFilter === 'open' ? '🎉 Nothing needs you right now' : 'No handled conversations yet'}</div>`;
+    return;
+  }
+  list.innerHTML = items.map(e => {
+    const thread = (e.thread || []).map(m => `<div class="inbox-msg ${m.role}">${m.role === 'user' ? '👤' : '🤖'} ${escHtml(m.content)}</div>`).join('')
+      || `<div class="inbox-msg user">👤 ${escHtml(e.lastMessage)}</div>`;
+    const open = e.status === 'open';
+    return `<div class="inbox-card ${open ? '' : 'handled'}" data-id="${e.id}">
+      <div class="inbox-top">
+        <span class="inbox-who">${escHtml(e.name || e.phone)}</span>
+        ${e.name ? `<span class="inbox-phone">${escHtml(e.phone)}</span>` : ''}
+        ${e.count > 1 ? `<span class="inbox-phone">· ${e.count} messages</span>` : ''}
+        <span class="inbox-age">${open ? 'waiting ' + ago(e.createdAt) : 'handled ' + ago(e.handledAt)}</span>
+      </div>
+      <div class="inbox-reason"><b>Why:</b> ${escHtml(e.reason)}</div>
+      <div class="inbox-thread">${thread}</div>
+      ${open ? `
+      <div class="inbox-reply">
+        <textarea id="ir-${e.id}" placeholder="Reply to ${escAttr(e.name || e.phone)} on WhatsApp…" onkeydown="if((event.ctrlKey||event.metaKey)&&event.key==='Enter')replyEscalation('${e.id}')"></textarea>
+        <button class="bento-add-btn" onclick="replyEscalation('${e.id}')">Send</button>
+      </div>
+      <div class="inbox-actions">
+        <label><input type="checkbox" id="ih-${e.id}" checked> mark handled when sent</label>
+        <button class="btn-csv" onclick="handleEscalation('${e.id}')">✓ Mark handled</button>
+      </div>` : `<div class="inbox-actions"><button class="btn-csv" onclick="reopenEscalation('${e.id}')">↺ Reopen</button></div>`}
+    </div>`;
+  }).join('');
+}
+
+function setInboxFilter(f) {
+  inboxFilter = f;
+  document.querySelectorAll('#view-inbox .cal-view-btn').forEach(b => b.classList.toggle('active', b.dataset.f === f));
+  renderInbox();
+}
+
+async function replyEscalation(id) {
+  const ta = document.getElementById('ir-' + id);
+  const message = ta.value.trim();
+  if (!message) return;
+  const markHandled = document.getElementById('ih-' + id).checked;
+  ta.disabled = true;
+  try {
+    const r = await fetch(`/admin/escalations/${id}/reply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ message, markHandled }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'failed');
+    toast(markHandled ? 'Sent — marked handled' : 'Reply sent');
+    ta.blur();
+    refreshInbox(true);
+  } catch (e) { toast('Failed: ' + e.message, true); ta.disabled = false; }
+}
+async function handleEscalation(id) { await fetch(`/admin/escalations/${id}/handle`, { method: 'POST' }); refreshInbox(true); }
+async function reopenEscalation(id) { await fetch(`/admin/escalations/${id}/reopen`, { method: 'POST' }); refreshInbox(true); }
+
+setInterval(refreshInbox, 4000);
+refreshInbox();
 
 function escHtml(str) {
   return String(str)

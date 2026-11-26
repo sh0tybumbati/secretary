@@ -18,7 +18,7 @@ Suggestions agreed to be implemented. Tick items off as they ship.
 
 ## UX
 - [ ] Group sidebar: Inbox / Schedule / Knowledge / Insights & Setup
-- [ ] Escalation inbox with sidebar badge ("Needs you")
+- [x] Escalation inbox with sidebar badge ("Needs you") *(ideas: SLA timers / overdue highlighting, snooze, takeover mode that pauses the bot for that customer)*
 - [ ] First-run setup checklist
 - [ ] Command palette (Ctrl/Cmd+K)
 - [ ] Show tool-call chips in the test chat
