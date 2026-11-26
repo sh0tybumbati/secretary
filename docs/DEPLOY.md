@@ -36,7 +36,7 @@ The demo is the normal app started with `DEMO_MODE=true`:
 
 - every visitor gets an **isolated in-memory sandbox** of a fictional salon (cookie-based), reset after an idle hour or via the *Reset demo* button
 - settings are read-only, WhatsApp is disabled (the token variables are deleted at boot), the webhook returns 404, and **nothing is ever written to disk**
-- chat endpoints are **rate-limited** (60 messages / 10 min per visitor, 300 per IP) and new sandboxes are capped per IP and in total
+- chat endpoints are **rate-limited** (60 messages / 10 min per visitor, 300 per IP) and new sandboxes are capped per IP (100/hour) and in total
 
 ### Fly.io
 ```bash

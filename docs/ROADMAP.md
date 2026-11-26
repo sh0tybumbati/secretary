@@ -20,11 +20,11 @@ Suggestions agreed to be implemented. Tick items off as they ship.
 - [x] Bentos page — AI-made metric widgets *(first pass; ideas: drag-to-reorder, alerts when a metric crosses a threshold, custom date ranges)*
 
 ## UX
-- [ ] Group sidebar: Inbox / Schedule / Knowledge / Insights & Setup
+- [x] Group sidebar: Inbox / Assistant / Business / Insights, Settings pinned at the bottom
 - [x] Escalation inbox with sidebar badge ("Needs you") *(ideas: SLA timers / overdue highlighting, snooze, takeover mode that pauses the bot for that customer)*
 - [ ] First-run setup checklist
 - [ ] Command palette (Ctrl/Cmd+K)
 - [ ] Show tool-call chips in the test chat
 - [ ] Per-conversation human-takeover toggle + typing indicator
 - [ ] Drag-to-reschedule in the calendar (notifies customer)
-- [ ] Light/dark themes; mobile layout check
+- [ ] Light theme *(mobile layout done: icon-rail sidebar, single-column settings, wrapping calendar toolbar — still to polish: calendar week/day views and the accounts table on phones)*

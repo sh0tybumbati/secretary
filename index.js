@@ -57,7 +57,7 @@ const DEMO_CTA = process.env.DEMO_CTA_URL || "https://hisho.ai";
 const DEMO_DOWNLOAD = process.env.DEMO_DOWNLOAD_URL || "https://github.com/Sh0tybumbati/secretary/releases/latest";
 
 if (DEMO) {
-  const newBoxLimiter = demoLimits.createLimiter({ windowMs: 3600000, max: 30 });       // new sandboxes per IP per hour
+  const newBoxLimiter = demoLimits.createLimiter({ windowMs: 3600000, max: 100 });      // new sandboxes per IP per hour (a classroom or office shares one IP)
   const llmLimiter = {                                                                    // chat-ish calls per 10 min
     sandbox: demoLimits.createLimiter({ windowMs: 10 * 60000, max: 60 }),
     ip: demoLimits.createLimiter({ windowMs: 10 * 60000, max: 300 }),
