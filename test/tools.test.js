@@ -217,3 +217,24 @@ test("book_appointment marks status 'pending' when autoConfirm is off", async ()
 });
 
 module.exports = { makeDeps };
+
+test("bento tools: add validates, lists, removes; owner-only", async () => {
+  let bentos = [];
+  const reg = createToolRegistry(makeDeps({
+    loadBentos: () => bentos, saveBentos: (v) => { bentos = v; },
+    getBentoData: () => ({ appointments: [], payments: [], feedback: [], messages: [] }),
+  }));
+  assert.ok(!reg.schemasForChannel("customer").some((t) => t.name === "add_bento"));
+  const bad = await reg.dispatch("add_bento", { title: "x", source: "bogus" }, { channel: "owner" });
+  assert.match(bad.error, /source must be/);
+  const ok = await reg.dispatch("add_bento", { title: "No-shows", measure: "rate", filter_status: "no-show", rangeDays: 30 }, { channel: "owner" });
+  assert.equal(ok.added, true);
+  assert.deepEqual(bentos[0].filter, { status: "no-show" });
+  assert.equal(bentos[0].createdBy, "ai");
+  const listed = await reg.dispatch("list_bentos", {}, { channel: "owner" });
+  assert.equal(listed.bentos.length, 1);
+  const sug = await reg.dispatch("suggest_bentos", {}, { channel: "owner" });
+  assert.ok(sug.suggestions.length > 0);
+  assert.equal((await reg.dispatch("remove_bento", { id: "nope" }, { channel: "owner" })).error, "Bento not found");
+  assert.equal((await reg.dispatch("remove_bento", { id: ok.id }, { channel: "owner" })).removed, true);
+});

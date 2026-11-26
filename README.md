@@ -35,6 +35,20 @@ Hisho messages customers automatically (Settings → Automation / Reminder messa
 - **Quick replies:** a customer replying just **C** confirms and **X** cancels; the owner is alerted on cancellations. Toggle with *Reply C / X to reminders*.
 - **Rescheduling** (by the customer or in the dashboard) resets reminders for the new time.
 
+## Bentos
+
+The **Bentos** page is a board of small metric widgets (today's bookings, next-7-days load,
+revenue, no-show rate, top services, busiest hours…). A new install starts with four.
+
+- **Ask the AI:** type e.g. "track cancellations by weekday" and it creates the widget — the same
+  thing works from Boss Chat ("add a bento for…").
+- **✨ Suggestions:** data-driven ideas that aren't on your board yet.
+- **+ Custom:** build one yourself (source, measure, filters, grouping, display).
+- **Manual counters** (e.g. walk-ins) get +1 buttons.
+
+Widgets are saved as declarative specs, not code, so the AI can only combine known data sources
+(appointments, payments, feedback, messages) and measures (count, sum, average, rate).
+
 ## Prerequisites
 - Node.js 18+
 - LM Studio installed and running

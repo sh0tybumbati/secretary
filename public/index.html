@@ -1220,6 +1220,47 @@
   .tut-btn:disabled { opacity: 0.4; cursor: default; }
   .tut-btn.ghost { background: none; border-color: transparent; color: var(--text-muted); }
   .tut-btn.ghost:hover { color: var(--red); }
+
+  /* ── Bentos ── */
+  .bento-body { padding: 20px 24px 40px; overflow-y: auto; flex: 1; }
+  .bento-ask { display: flex; gap: 8px; margin-bottom: 16px; }
+  .bento-ask input { flex: 1; background: var(--raised); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; color: var(--text); font-size: 13px; font-family: var(--sans); }
+  .bento-ask input:focus { outline: none; border-color: var(--accent); }
+  .bento-ask button, .bento-add-btn { background: var(--accent); border: none; color: #fff; padding: 9px 18px; border-radius: 8px; cursor: pointer; font-size: 12px; font-weight: 600; font-family: var(--sans); }
+  .bento-ask button:disabled { opacity: .5; cursor: wait; }
+  .bento-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; }
+  .bento-sug { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .bento-sug:last-child { border-bottom: none; }
+  .bento-sug-t { font-size: 13px; font-weight: 600; }
+  .bento-sug-w { font-size: 11px; color: var(--text-muted); font-family: var(--mono); }
+  .bento-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end; }
+  .bento-form label { font-size: 10px; color: var(--text-muted); font-family: var(--mono); display: block; margin-bottom: 4px; text-transform: uppercase; letter-spacing: .05em; }
+  .bento-form input, .bento-form select { width: 100%; background: var(--raised); border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; color: var(--text); font-size: 12px; }
+  .bento-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); grid-auto-rows: 150px; gap: 14px; grid-auto-flow: dense; }
+  .bento { position: relative; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+  .bento.m { grid-column: span 2; }
+  .bento.l { grid-column: span 2; grid-row: span 2; }
+  .bento-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; color: var(--text-muted); font-family: var(--mono); text-transform: uppercase; letter-spacing: .04em; }
+  .bento-head span.t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bento-tools { display: none; gap: 2px; flex-shrink: 0; }
+  .bento:hover .bento-tools, .bento:focus-within .bento-tools { display: flex; }
+  .bento-tools button { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 12px; padding: 0 3px; }
+  .bento-tools button:hover { color: var(--text); }
+  .bento-val { font-size: 34px; font-weight: 700; margin-top: auto; line-height: 1.1; }
+  .bento-val small { font-size: 16px; opacity: .7; margin-left: 2px; }
+  .bento-delta { font-size: 11px; font-family: var(--mono); margin-top: 4px; min-height: 14px; }
+  .bento-delta.up { color: var(--green); } .bento-delta.down { color: var(--red); } .bento-delta.flat { color: var(--text-muted); }
+  .bento-empty { color: var(--text-muted); font-size: 12px; margin: auto 0; }
+  .bento-chart { flex: 1; display: flex; align-items: flex-end; gap: 3px; margin-top: 10px; min-height: 0; }
+  .bento-bar { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; min-width: 0; font-size: 9px; color: var(--text-muted); font-family: var(--mono); }
+  .bento-bar i { display: block; width: 100%; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 2px; }
+  .bento-bar span { margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .bento-list { margin-top: 8px; overflow-y: auto; font-size: 12px; }
+  .bento-list div { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+  .bento-list div:last-child { border-bottom: none; }
+  .bento-log { display: flex; gap: 6px; margin-top: 6px; }
+  .bento-log button { background: var(--raised); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 3px 10px; cursor: pointer; font-size: 12px; }
+  .bento-ai-tag { font-size: 9px; color: var(--accent); }
 </style>
 </head>
 <body>
@@ -1281,6 +1322,12 @@
         <path d="M2 13V9M6 13V6M10 13V4M14 13V2" stroke-linecap="round"/>
       </svg>
       Analytics
+    </button>
+    <button class="nav-btn" data-view="bentos" onclick="switchView('bentos', this)" data-help="Bentos — small widgets showing the numbers that matter to your business. Ask the AI to make new ones, or pick from its suggestions.">
+      <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+        <rect x="2" y="2" width="5" height="7" rx="1"/><rect x="9" y="2" width="5" height="4" rx="1"/><rect x="2" y="11" width="5" height="3" rx="1"/><rect x="9" y="8" width="5" height="6" rx="1"/>
+      </svg>
+      Bentos
     </button>
     <button class="nav-btn" data-view="kb" onclick="switchView('kb', this)" data-help="Knowledge Base — the facts your bot uses to answer questions (prices, policies, FAQs). The badge shows questions it couldn't answer, waiting for your input.">
       <svg class="nav-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -1806,6 +1853,28 @@ Please cancel at least 24 hours in advance." style="background:var(--void);borde
     <div id="cal-body" style="flex:1;overflow:hidden;display:flex;flex-direction:column"></div>
   </div>
 
+  <!-- Bentos -->
+  <div class="view" id="view-bentos">
+    <div class="view-header" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+      <div>
+        <div class="view-title" data-help="Little widgets for the numbers you care about. Ask the AI for a new one, or tick one of its suggestions.">Bentos</div>
+        <div class="view-subtitle">Key business metrics at a glance</div>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="btn-csv" onclick="toggleBentoPanel('suggest')">✨ Suggestions</button>
+        <button class="btn-csv" onclick="toggleBentoPanel('custom')">+ Custom</button>
+      </div>
+    </div>
+    <div class="bento-body">
+      <div class="bento-ask">
+        <input type="text" id="bento-ai-input" placeholder="Ask the AI: “track how many haircuts I do each weekday” …" onkeydown="if(event.key==='Enter')askBentoAI()">
+        <button onclick="askBentoAI()" id="bento-ai-btn">Make it</button>
+      </div>
+      <div id="bento-panel" class="bento-panel" style="display:none"></div>
+      <div class="bento-grid" id="bento-grid"></div>
+    </div>
+  </div>
+
   <!-- Broadcast -->
   <div class="view" id="view-broadcast">
     <div class="view-header">
@@ -1944,6 +2013,7 @@ function switchView(name, btn) {
   if (name === 'calendar') loadCalendarAppointments();
   if (name === 'broadcast') loadBroadcastStats();
   if (name === 'analytics') loadAnalyticsView();
+  if (name === 'bentos') loadBentosView();
 }
 
 // ── Toast ───────────────────────────────────────────────────────────────────
@@ -2359,6 +2429,149 @@ async function saveSettings() {
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
+
+// ── Bentos ──────────────────────────────────────────────────────────────────
+let bentoPanel = null;
+
+function fmtBento(v, unit) {
+  if (v === null || v === undefined) return '—';
+  const n = Math.abs(v) >= 1000 ? Math.round(v).toLocaleString() : (Math.round(v * 10) / 10).toString();
+  return unit === '$' ? '$' + n : n;
+}
+
+function bentoBody(b) {
+  const r = b.result || {};
+  const u = r.unit === '$' ? '' : (r.unit || '');
+  if (b.groupBy && r.series) {
+    if (!r.series.length || r.empty) return '<div class="bento-empty">No data in this range yet</div>';
+    if (b.display === 'list') {
+      return '<div class="bento-list">' + r.series.map(x => `<div><span>${escHtml(x.label)}</span><b>${fmtBento(x.value, r.unit)}${u}</b></div>`).join('') + '</div>';
+    }
+    const max = Math.max(...r.series.map(x => x.value), 1);
+    if (b.display === 'line') {
+      const w = 200, h = 60, n = r.series.length;
+      const pts = r.series.map((x, i) => `${n > 1 ? (i / (n - 1)) * w : w / 2},${h - (x.value / max) * (h - 6) - 3}`).join(' ');
+      return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="width:100%;flex:1;margin-top:10px"><polyline points="${pts}" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>`;
+    }
+    return '<div class="bento-chart">' + r.series.map(x =>
+      `<div class="bento-bar" title="${escAttr(x.label)}: ${x.value}"><i style="height:${Math.max(2, (x.value / max) * 100)}%"></i>${r.series.length <= 12 ? `<span>${escHtml(x.label)}</span>` : ''}</div>`).join('') + '</div>';
+  }
+  if (r.empty && r.value === null) return '<div class="bento-empty">No data in this range yet</div>';
+  let delta = '';
+  if (r.delta !== undefined && r.delta !== null) {
+    const cls = r.delta > 0 ? 'up' : r.delta < 0 ? 'down' : 'flat';
+    const arrow = r.delta > 0 ? '▲' : r.delta < 0 ? '▼' : '•';
+    delta = `<div class="bento-delta ${cls}">${arrow} ${fmtBento(Math.abs(r.delta), r.unit)}${u}${r.deltaPct !== null && r.deltaPct !== undefined ? ` (${Math.abs(r.deltaPct)}%)` : ''} vs prev ${b.rangeDays}d</div>`;
+  } else delta = '<div class="bento-delta"></div>';
+  let log = '';
+  if (b.source === 'manual') log = `<div class="bento-log"><button onclick="logBento('${b.id}',1)">+1</button><button onclick="logBentoPrompt('${b.id}')">+ …</button></div>`;
+  return `<div class="bento-val">${fmtBento(r.value, r.unit)}<small>${escHtml(u)}</small></div>${delta}${log}`;
+}
+
+function bentoCard(b) {
+  const rng = b.source === 'appointments' && b.when === 'upcoming' ? `next ${b.rangeDays}d` : (b.rangeDays === 1 ? 'today' : `${b.rangeDays}d`);
+  return `<div class="bento ${b.size || 's'}" data-id="${b.id}">
+    <div class="bento-head"><span class="t" title="${escAttr(b.title)} · ${rng}">${escHtml(b.emoji || '')} ${escHtml(b.title)}${b.createdBy === 'ai' ? ' <span class="bento-ai-tag">✨</span>' : ''}</span>
+      <span class="bento-tools">
+        <button title="Move earlier" onclick="moveBento('${b.id}','left')">‹</button><button title="Move later" onclick="moveBento('${b.id}','right')">›</button>
+        <button title="Resize" onclick="resizeBento('${b.id}','${b.size || 's'}')">⤢</button><button title="Remove" onclick="removeBento('${b.id}')">✕</button>
+      </span></div>
+    ${bentoBody(b)}</div>`;
+}
+
+async function loadBentosView() {
+  try {
+    const list = await fetch('/admin/bentos').then(r => r.json());
+    const grid = document.getElementById('bento-grid');
+    grid.innerHTML = list.length ? list.map(bentoCard).join('')
+      : '<div class="bento-empty" style="grid-column:1/-1">No bentos yet — ask the AI above, or open ✨ Suggestions.</div>';
+    if (bentoPanel === 'suggest') renderBentoSuggestions();
+  } catch (e) { toast('Could not load bentos', true); }
+}
+
+async function askBentoAI() {
+  const input = document.getElementById('bento-ai-input'), btn = document.getElementById('bento-ai-btn');
+  const prompt = input.value.trim();
+  if (!prompt) return;
+  btn.disabled = true; btn.textContent = 'Thinking…';
+  try {
+    const r = await fetch('/admin/bentos/ai', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }) });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'failed');
+    toast(d.added > 0 ? `Added ${d.added} bento${d.added > 1 ? 's' : ''}` : (d.reply || 'Done'));
+    if (d.added > 0) input.value = '';
+    loadBentosView();
+  } catch (e) { toast('AI could not make that: ' + e.message, true); }
+  btn.disabled = false; btn.textContent = 'Make it';
+}
+
+function toggleBentoPanel(which) {
+  const p = document.getElementById('bento-panel');
+  if (bentoPanel === which) { bentoPanel = null; p.style.display = 'none'; return; }
+  bentoPanel = which; p.style.display = 'block';
+  if (which === 'suggest') renderBentoSuggestions(); else renderBentoForm();
+}
+
+async function renderBentoSuggestions() {
+  const p = document.getElementById('bento-panel');
+  const list = await fetch('/admin/bentos/suggestions').then(r => r.json()).catch(() => []);
+  window._bentoSug = list;
+  p.innerHTML = list.length ? list.map((s, i) => `<div class="bento-sug">
+      <div style="flex:1"><div class="bento-sug-t">${escHtml(s.spec.emoji)} ${escHtml(s.spec.title)}</div><div class="bento-sug-w">${escHtml(s.why)}</div></div>
+      <button class="bento-add-btn" onclick="addSuggestedBento(${i})">Add</button></div>`).join('')
+    : '<div class="bento-empty">You have every suggestion already — ask the AI for something custom.</div>';
+}
+
+async function addSuggestedBento(i) {
+  const s = (window._bentoSug || [])[i]; if (!s) return;
+  const r = await fetch('/admin/bentos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s.spec) });
+  if (!r.ok) return toast('Could not add', true);
+  loadBentosView();
+}
+
+function renderBentoForm() {
+  const opt = (arr) => arr.map(v => `<option value="${v}">${v}</option>`).join('');
+  document.getElementById('bento-panel').innerHTML = `<div class="bento-form">
+    <div><label>Title</label><input id="bf-title" placeholder="e.g. Color jobs (30d)"></div>
+    <div><label>Source</label><select id="bf-source">${opt(['appointments','payments','feedback','messages','manual'])}</select></div>
+    <div><label>Measure</label><select id="bf-measure">${opt(['count','sum','avg','rate'])}</select></div>
+    <div><label>Days</label><input id="bf-range" type="number" min="1" max="365" value="30"></div>
+    <div><label>Status filter</label><input id="bf-status" placeholder="booked, cancelled…"></div>
+    <div><label>Service filter</label><input id="bf-service" placeholder="optional"></div>
+    <div><label>Group by</label><select id="bf-group"><option value="">(none)</option>${opt(['day','weekday','hour','service','status'])}</select></div>
+    <div><label>Display</label><select id="bf-display">${opt(['number','bar','line','list'])}</select></div>
+    <button class="bento-add-btn" onclick="addCustomBento()">Add bento</button></div>`;
+}
+
+async function addCustomBento() {
+  const v = (id) => document.getElementById(id).value.trim();
+  const body = { title: v('bf-title'), source: v('bf-source'), measure: v('bf-measure'), rangeDays: +v('bf-range') || 30,
+    filter: { status: v('bf-status'), service: v('bf-service') }, groupBy: v('bf-group') || null, display: v('bf-display'), compare: true };
+  const r = await fetch('/admin/bentos', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const d = await r.json();
+  if (!r.ok) return toast(d.error || 'Invalid bento', true);
+  toggleBentoPanel('custom'); loadBentosView();
+}
+
+async function removeBento(id) {
+  if (!confirm('Remove this bento?')) return;
+  await fetch('/admin/bentos/' + id, { method: 'DELETE' }); loadBentosView();
+}
+async function moveBento(id, dir) {
+  await fetch(`/admin/bentos/${id}/move`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dir }) }); loadBentosView();
+}
+async function resizeBento(id, size) {
+  const next = { s: 'm', m: 'l', l: 's' }[size] || 's';
+  await fetch('/admin/bentos/' + id, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ size: next }) }); loadBentosView();
+}
+async function logBento(id, value) {
+  await fetch(`/admin/bentos/${id}/log`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ value }) }); loadBentosView();
+}
+function logBentoPrompt(id) {
+  const v = parseFloat(prompt('Value to add:'));
+  if (isFinite(v)) logBento(id, v);
+}
+
 function escHtml(str) {
   return String(str)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;')

@@ -12,6 +12,7 @@ const { makeJsonComplete } = require("./llm/transport-json");
 const nativeT = require("./llm/transport-native");
 const db = require("./db");
 const reminders = require("./reminders");
+const bentos = require("./bentos");
 
 const app = express();
 app.use(express.json());
@@ -325,6 +326,9 @@ When the owner asks you to save/add/update something in the knowledge base:
 - When the new info updates, conflicts with, or merges into existing content, call replace_kb with the COMPLETE merged knowledge base.
 Only call these when the owner explicitly asks to save/add/update — not for normal conversation.
 
+BENTOS (metric widgets on the owner's Bentos page):
+When the owner asks to track, watch or measure a business number, call add_bento (use suggest_bentos if they want ideas, list_bentos / remove_bento to manage). Pick sensible values for the owner's goal and confirm in one sentence what you added.
+
 Current knowledge base:
 ${loadKB() || "(empty)"}
 
@@ -444,7 +448,28 @@ function getEngineConfig() {
 
 function pushPending(item) { const p = loadPending(); p.push(item); savePending(p); }
 
+// ── Bentos storage ────────────────────────────────────────────────────────────
+function loadBentos() {
+  const raw = db.getKV("bentos");
+  if (raw === undefined) {            // first visit: seed a few useful defaults
+    const seeded = bentos.defaultBentos(makeId);
+    saveBentos(seeded);
+    return seeded;
+  }
+  try { return JSON.parse(raw); } catch (_) { return []; }
+}
+function saveBentos(list) { db.setKV("bentos", JSON.stringify(list, null, 2)); }
+function getBentoData() {
+  const messages = [];
+  for (const [phone, msgs] of Object.entries(chatLog)) {
+    if (phone === PREVIEW_PHONE || phone === "preview") continue;
+    for (const m of msgs) messages.push({ ts: m.ts, role: m.role });
+  }
+  return { appointments: loadAppointments(), payments: loadPayments(), feedback: loadFeedback(), messages };
+}
+
 const toolRegistry = createToolRegistry({
+  loadBentos, saveBentos, getBentoData,
   loadAppointments, saveAppointments, makeId,
   loadNotes, saveNotes,
   appendKB, replaceKB,
@@ -854,6 +879,90 @@ app.post("/admin/chat", async (req, res) => {
     }
 
     res.json({ reply, instructionSaved: isInstruction, kbAdded });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ── Bentos API ────────────────────────────────────────────────────────────────
+const renderBento = (b, data) => ({ ...b, result: bentos.compute(b, data) });
+
+app.get("/admin/bentos", (req, res) => {
+  const data = getBentoData();
+  res.json(loadBentos().map((b) => renderBento(b, data)));
+});
+
+app.get("/admin/bentos/suggestions", (req, res) => {
+  res.json(bentos.suggestions(getBentoData(), loadBentos()));
+});
+
+app.post("/admin/bentos", (req, res) => {
+  const v = bentos.validateSpec(req.body);
+  if (!v.ok) return res.status(400).json({ error: v.error });
+  const list = loadBentos();
+  const bento = { id: makeId(), createdBy: "user", ...v.spec, ...(v.spec.source === "manual" ? { entries: [] } : {}) };
+  list.push(bento);
+  saveBentos(list);
+  res.json(renderBento(bento, getBentoData()));
+});
+
+app.put("/admin/bentos/:id", (req, res) => {
+  const list = loadBentos();
+  const i = list.findIndex((b) => b.id === req.params.id);
+  if (i === -1) return res.status(404).json({ error: "not found" });
+  const v = bentos.validateSpec({ ...list[i], ...req.body });
+  if (!v.ok) return res.status(400).json({ error: v.error });
+  list[i] = { ...list[i], ...v.spec };
+  saveBentos(list);
+  res.json(renderBento(list[i], getBentoData()));
+});
+
+app.post("/admin/bentos/:id/move", (req, res) => {
+  const list = loadBentos();
+  const i = list.findIndex((b) => b.id === req.params.id);
+  const j = i + (req.body.dir === "left" ? -1 : 1);
+  if (i === -1 || j < 0 || j >= list.length) return res.json({ ok: true });
+  [list[i], list[j]] = [list[j], list[i]];
+  saveBentos(list);
+  res.json({ ok: true });
+});
+
+app.post("/admin/bentos/:id/log", (req, res) => {
+  const list = loadBentos();
+  const b = list.find((x) => x.id === req.params.id);
+  if (!b || b.source !== "manual") return res.status(404).json({ error: "manual bento not found" });
+  const value = Number(req.body.value);
+  if (!isFinite(value)) return res.status(400).json({ error: "value must be a number" });
+  b.entries = [...(b.entries || []), { date: new Date().toISOString().slice(0, 10), value }].slice(-5000);
+  saveBentos(list);
+  res.json(renderBento(b, getBentoData()));
+});
+
+app.delete("/admin/bentos/:id", (req, res) => {
+  const list = loadBentos();
+  const next = list.filter((b) => b.id !== req.params.id);
+  if (next.length === list.length) return res.status(404).json({ error: "not found" });
+  saveBentos(next);
+  res.json({ ok: true });
+});
+
+// "Describe a bento" — the AI turns a plain-language request into add_bento calls.
+app.post("/admin/bentos/ai", async (req, res) => {
+  const prompt = String(req.body.prompt || "").trim();
+  if (!prompt) return res.status(400).json({ error: "prompt required" });
+  const before = loadBentos().length;
+  try {
+    const result = await runConversation({
+      messages: [
+        { role: "system", content: `${getBossSystemPrompt()}\n\nThe owner is on the Bentos page. Turn their request into one or more add_bento calls (or suggest_bentos for open-ended asks). Reply in one short sentence.` },
+        { role: "user", content: prompt },
+      ],
+      channel: "owner",
+      phone: "__owner__",
+      maxTokens: 600,
+    });
+    const added = loadBentos().length - before;
+    res.json({ reply: result.reply, added });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

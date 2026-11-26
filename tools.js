@@ -1,6 +1,7 @@
 // Lightweight JSON-Schema check: required keys present + primitive types.
 // Sufficient for our flat tool schemas; avoids a dependency.
 const { resetReminderState } = require("./reminders");
+const bentos = require("./bentos");
 
 function validateArgs(schema, args) {
   if (!schema || schema.type !== "object") return null;
@@ -59,6 +60,10 @@ function buildToolDefs(deps) {
     saveNoteDef(deps),
     addKbDef(deps),
     replaceKbDef(deps),
+    listBentosDef(deps),
+    suggestBentosDef(deps),
+    addBentoDef(deps),
+    removeBentoDef(deps),
   ];
 }
 
@@ -296,6 +301,87 @@ function replaceKbDef(deps) {
     handler: async (args) => {
       deps.replaceKB(args.content.trim());
       return { saved: true };
+    },
+  };
+}
+
+// ── Bentos (owner) ────────────────────────────────────────────────────────
+function listBentosDef(deps) {
+  return {
+    name: "list_bentos",
+    description: "List the metric widgets (bentos) currently on the owner's Bentos page.",
+    channels: ["owner"],
+    parameters: { type: "object", properties: {} },
+    handler: async () => ({
+      bentos: deps.loadBentos().map((b) => ({ id: b.id, title: b.title, source: b.source, measure: b.measure, display: b.display })),
+    }),
+  };
+}
+
+function suggestBentosDef(deps) {
+  return {
+    name: "suggest_bentos",
+    description: "Get data-driven ideas for new bentos that are not on the board yet. Present them to the owner; call add_bento for the ones they want.",
+    channels: ["owner"],
+    parameters: { type: "object", properties: {} },
+    handler: async () => ({
+      suggestions: bentos.suggestions(deps.getBentoData(), deps.loadBentos()).map((s) => ({ why: s.why, spec: s.spec })),
+    }),
+  };
+}
+
+function addBentoDef(deps) {
+  return {
+    name: "add_bento",
+    description:
+      "Create a metric widget on the Bentos page. Choose from the allowed values only. " +
+      "source: appointments|payments|feedback|messages|manual. measure: count|sum|avg|rate (rate = % of rows matching the filter). " +
+      "when (appointments): past|upcoming|created. rangeDays: 1-365. groupBy: day|weekday|hour|service|status (optional, makes a chart). " +
+      "display: number|bar|line|list. size: s|m|l. filter_status e.g. booked|cancelled|no-show|pending (payments: received|refunded; messages: user|assistant).",
+    channels: ["owner"],
+    parameters: {
+      type: "object",
+      properties: {
+        title: { type: "string", description: "Short widget title" },
+        emoji: { type: "string", description: "One emoji" },
+        source: { type: "string" },
+        measure: { type: "string" },
+        when: { type: "string" },
+        rangeDays: { type: "number" },
+        groupBy: { type: "string" },
+        display: { type: "string" },
+        size: { type: "string" },
+        filter_status: { type: "string" },
+        filter_service: { type: "string" },
+        compare: { type: "string", description: "\"true\" to show change vs the previous period" },
+      },
+      required: ["title"],
+    },
+    handler: async (args) => {
+      const { filter_status, filter_service, ...rest } = args;
+      const v = bentos.validateSpec({ ...rest, filter: { status: filter_status, service: filter_service } });
+      if (!v.ok) return { error: v.error };
+      const list = deps.loadBentos();
+      const bento = { id: deps.makeId(), createdBy: "ai", ...v.spec, ...(v.spec.source === "manual" ? { entries: [] } : {}) };
+      list.push(bento);
+      deps.saveBentos(list);
+      return { added: true, id: bento.id, title: bento.title };
+    },
+  };
+}
+
+function removeBentoDef(deps) {
+  return {
+    name: "remove_bento",
+    description: "Remove a bento from the Bentos page by id (get ids from list_bentos).",
+    channels: ["owner"],
+    parameters: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+    handler: async (args) => {
+      const list = deps.loadBentos();
+      const next = list.filter((b) => b.id !== args.id);
+      if (next.length === list.length) return { error: "Bento not found" };
+      deps.saveBentos(next);
+      return { removed: true };
     },
   };
 }

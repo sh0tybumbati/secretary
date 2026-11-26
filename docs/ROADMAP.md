@@ -14,6 +14,8 @@ Suggestions agreed to be implemented. Tick items off as they ship.
 - [ ] Backup & export (JSON, CSV, scheduled backups)
 - [ ] Safety rails (rate limits, spam filter, owner-approval mode for risky actions)
 
+- [x] Bentos page — AI-made metric widgets *(first pass; ideas: drag-to-reorder, alerts when a metric crosses a threshold, custom date ranges)*
+
 ## UX
 - [ ] Group sidebar: Inbox / Schedule / Knowledge / Insights & Setup
 - [ ] Escalation inbox with sidebar badge ("Needs you")
