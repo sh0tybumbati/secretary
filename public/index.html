@@ -1526,6 +1526,32 @@
   .theme-seg button:hover { color: var(--text); }
   .theme-seg button[aria-checked="true"] { background: var(--accent-solid); color: #fff; }
   @media (max-width: 820px) { .theme-btn { display: none; } }
+
+  /* ── Data & backup ── */
+  .bk-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: start; }
+  @media (max-width: 900px) { .bk-grid { grid-template-columns: 1fr; } }
+  .bk-note { font-size: 12.5px; color: var(--text-muted); margin: 0 0 12px; line-height: 1.5; }
+  .bk-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+  a.btn-csv { text-decoration: none; display: inline-block; }
+  .bk-auto { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .bk-auto input[type=number] { background: var(--raised); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; color: var(--text); font-size: 12px; }
+  .bk-list { margin-top: 10px; display: flex; flex-direction: column; gap: 5px; }
+  .bk-row { display: flex; align-items: center; gap: 10px; background: var(--raised); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 12px; }
+  .bk-row .when { flex: 1; min-width: 0; }
+  .bk-row .when small { display: block; color: var(--text-muted); font-family: var(--mono); font-size: 10.5px; }
+  .bk-kind { font-family: var(--mono); font-size: 9.5px; text-transform: uppercase; letter-spacing: .06em; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border-bright); color: var(--text-muted); }
+  .bk-kind.auto { color: var(--accent); border-color: var(--accent-glow); background: var(--accent-dim); }
+  .bk-kind.pre-restore { color: var(--orange); border-color: rgba(245,158,11,.4); background: var(--orange-glow); }
+  .bk-row button, .bk-row a { background: none; border: 1px solid var(--border); color: var(--text-muted); border-radius: 6px; padding: 3px 9px; font-size: 11px; cursor: pointer; font-family: var(--sans); text-decoration: none; }
+  .bk-row button:hover, .bk-row a:hover { color: var(--text); border-color: var(--border-bright); }
+  .bk-row .x:hover { color: var(--red); border-color: var(--red); }
+  .bk-demo-only { display: none; }
+  body.demo .bk-nodemo { display: none !important; }
+  body.demo .bk-demo-only { display: block; }
+  .rs-table { width: 100%; border-collapse: collapse; margin: 6px 0 12px; font-size: 12.5px; }
+  .rs-table th { text-align: left; font-family: var(--mono); font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); padding: 4px 6px; }
+  .rs-table td { padding: 5px 6px; border-top: 1px solid var(--border); } .rs-table td.n { text-align: right; font-family: var(--mono); }
+  .rs-table td.chg { color: var(--orange); }
 </style>
 </head>
 <body>
@@ -1853,6 +1879,43 @@
               <div class="sch-hint" style="margin-top:10px;line-height:1.5">Tip: WhatsApp only delivers messages to you if you've messaged the business number in the last 24 hours (a Meta rule). Message it once a day, or use the Preview here.</div>
             </div>
             <pre id="digest-preview" class="digest-preview">Press “Preview now” to see what today's digest would say.</pre>
+          </div>
+        </div>
+
+        <div class="settings-section full" id="backup-section">
+          <div class="section-label">Data &amp; backup</div>
+          <div class="bk-grid">
+            <div>
+              <div class="sch-sub">Back up &amp; restore</div>
+              <p class="bk-note">Everything Hisho knows lives in one file. A backup is a copy you can keep, move to another computer, or restore from.</p>
+              <label class="move-notify"><input type="checkbox" id="bk-secrets"> Include API keys &amp; tokens</label>
+              <div class="sch-hint" style="margin:0 0 10px 24px">Leave off if the file will be stored somewhere shared. A restore keeps the keys already on this computer.</div>
+              <div class="bk-btns">
+                <button class="btn-csv" onclick="downloadBackup()">⬇ Download backup</button>
+                <button class="btn-csv bk-nodemo" onclick="document.getElementById('bk-file').click()">⬆ Restore from file…</button>
+                <input type="file" id="bk-file" accept=".json,application/json" hidden onchange="pickRestoreFile(this)">
+              </div>
+              <div class="sch-sub" style="margin-top:20px">Export to a spreadsheet</div>
+              <div class="bk-btns">
+                <a class="btn-csv" href="/admin/export/customers.csv" download>👥 Customers</a>
+                <a class="btn-csv" href="/admin/export/appointments.csv" download>📅 Appointments</a>
+                <a class="btn-csv" href="/admin/export/payments.csv" download>💵 Payments</a>
+                <a class="btn-csv" href="/admin/export/feedback.csv" download>⭐ Feedback</a>
+              </div>
+            </div>
+            <div class="bk-nodemo">
+              <div class="sch-sub">Automatic backups</div>
+              <div class="bk-auto">
+                <label class="move-notify" style="margin:0"><input type="checkbox" id="s-BACKUP_AUTO" data-help="Saves a copy of all your data once a day to a 'backups' folder next to your data file, and keeps the most recent ones."> Back up every day</label>
+                <span class="sch-hint">keep the last</span>
+                <input type="number" id="s-BACKUP_KEEP" min="1" max="365" style="width:64px" value="14">
+              </div>
+              <div class="sch-hint" id="bk-status" style="margin:8px 0">Loading…</div>
+              <button class="btn-csv" onclick="backupNow()">💾 Back up now</button>
+              <div id="bk-list" class="bk-list"></div>
+              <div class="sch-hint" id="bk-dir" style="margin-top:8px"></div>
+            </div>
+            <div class="bk-demo-only sch-hint">In the demo, downloads and exports work with the sample data; restoring and automatic backups are disabled.</div>
           </div>
         </div>
 
@@ -2431,7 +2494,7 @@ function switchView(name, btn) {
   document.getElementById('view-' + name).classList.add('active');
   if (btn) btn.classList.add('active');
   if (name === 'chat') loadInstructions();
-  if (name === 'settings') { loadModels(true); loadSchedule(); }
+  if (name === 'settings') { loadModels(true); loadSchedule(); loadBackups(); }
   if (name === 'kb') loadKBView();
   if (name === 'accounts') loadAccountsView();
   if (name === 'calendar') loadCalendarAppointments();
@@ -2666,11 +2729,11 @@ async function loadSettings() {
     const statusEl = document.getElementById('status-text');
     if (statusEl) statusEl.textContent = (s.WHATSAPP_TOKEN && s.WHATSAPP_PHONE_ID) ? 'live' : 'running · local';
     ['BUSINESS_NAME','SERVICES','BUSINESS_HOURS','WHATSAPP_TOKEN',
-     'WHATSAPP_PHONE_ID','VERIFY_TOKEN','OWNER_PHONE','LM_STUDIO_URL','PORT','SLOT_MINUTES','TAKEOVER_AUTO_RESUME_HOURS','REMINDER_TEMPLATE_24H','REMINDER_TEMPLATE_1H','DIGEST_TIME'].forEach(k => {
+     'WHATSAPP_PHONE_ID','VERIFY_TOKEN','OWNER_PHONE','LM_STUDIO_URL','PORT','SLOT_MINUTES','TAKEOVER_AUTO_RESUME_HOURS','BACKUP_KEEP','REMINDER_TEMPLATE_24H','REMINDER_TEMPLATE_1H','DIGEST_TIME'].forEach(k => {
       const el = document.getElementById('s-' + k);
       if (el) el.value = s[k] || '';
     });
-    ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','INTERACTIVE_MESSAGES','DIGEST_ENABLED','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
+    ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','INTERACTIVE_MESSAGES','BACKUP_AUTO','DIGEST_ENABLED','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
       const el = document.getElementById('s-' + k);
       if (el) el.checked = s[k] === 'true';
     });
@@ -2801,13 +2864,13 @@ async function saveSettings() {
   const keys = ['BUSINESS_NAME','SERVICES','BUSINESS_HOURS','WHATSAPP_TOKEN',
                  'WHATSAPP_PHONE_ID','VERIFY_TOKEN','OWNER_PHONE','LM_STUDIO_URL',
                  'LLM_PROVIDER','LLM_API_KEY','PORT','PREFERRED_LANGUAGE','SLOT_MINUTES',
-                 'TAKEOVER_AUTO_RESUME_HOURS','REMINDER_TEMPLATE_24H','REMINDER_TEMPLATE_1H','DIGEST_TIME'];
+                 'TAKEOVER_AUTO_RESUME_HOURS','BACKUP_KEEP','REMINDER_TEMPLATE_24H','REMINDER_TEMPLATE_1H','DIGEST_TIME'];
   const settings = {};
   keys.forEach(k => {
     const el = document.getElementById('s-' + k);
     if (el) settings[k] = el.value;
   });
-  ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','INTERACTIVE_MESSAGES','DIGEST_ENABLED','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
+  ['REMINDER_24H','REMINDER_1H','REMINDER_REPLIES','INTERACTIVE_MESSAGES','BACKUP_AUTO','DIGEST_ENABLED','FOLLOWUP_MESSAGES','AUTO_DETECT_LANGUAGE','AUTO_CONFIRM'].forEach(k => {
     const el = document.getElementById('s-' + k);
     if (el) settings[k] = el.checked ? 'true' : 'false';
   });
@@ -3337,6 +3400,9 @@ const PAL_ACTIONS = () => [
   { id: 'a:boss', title: 'Tell Boss Chat something', icon: '💬', kw: 'instruction rule assistant', run: () => goSetup('chat', '#chat-input') },
   { id: 'a:kb', title: 'Add to the knowledge base', icon: '📚', kw: 'fact answer faq teach', run: () => goSetup('kb', '#kb-content') },
   { id: 'a:digest', title: "Preview today's digest", icon: '☀️', kw: 'morning summary owner', run: () => { goSetup('settings', '#digest-preview'); setTimeout(previewDigest, 700); } },
+  { id: 'a:backup', title: 'Download a backup', icon: '💾', kw: 'save copy export data safe', run: () => downloadBackup() },
+  { id: 'a:backups', title: 'Backups & restore', icon: '🗄️', kw: 'restore automatic history', run: () => goSetup('settings', '#backup-section') },
+  { id: 'a:csv-customers', title: 'Export customers (CSV)', icon: '👥', kw: 'spreadsheet excel download', run: () => { location.href = '/admin/export/customers.csv'; } },
   { id: 'a:csv', title: 'Export calendar to CSV', icon: '⬇️', kw: 'download appointments backup', run: () => { switchView('calendar', navBtnFor('calendar')); loadCalendarAppointments().then(exportCalendarCSV); } },
   { id: 'a:reset-chat', title: 'Reset the test chat', icon: '🧹', kw: 'clear start over customer', run: () => { switchView('preview', navBtnFor('preview')); resetPreview(); } },
   { id: 'a:theme', title: 'Switch theme (auto / light / dark)', icon: '🌓', kw: 'dark mode light mode appearance colours', run: () => cycleTheme() },
@@ -3559,6 +3625,100 @@ function cycleTheme() {
 }
 applyTheme(themePref());
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (themePref() === 'auto') applyTheme('auto'); });
+
+
+// ── Data & backup ───────────────────────────────────────────────────────────
+const fmtBytes = n => n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+const KIND_LABEL = { auto: 'Automatic', manual: 'Manual', 'pre-restore': 'Before a restore' };
+
+function downloadBackup() { location.href = '/admin/backup' + (document.getElementById('bk-secrets').checked ? '?secrets=1' : ''); }
+
+async function loadBackups() {
+  if (document.body.classList.contains('demo')) return;
+  const list = document.getElementById('bk-list');
+  try {
+    const d = await fetch('/admin/backups').then(r => r.json());
+    document.getElementById('bk-dir').textContent = 'Saved in: ' + d.dir;
+    const newest = d.backups.find(b => b.kind === 'auto');
+    document.getElementById('bk-status').textContent = d.backups.length
+      ? `${d.backups.length} saved${newest ? ' · last automatic backup ' + ago(newest.createdAt) : ''}${d.auto ? '' : ' · automatic backups are off'}`
+      : (d.auto ? 'No backups yet — the first one is made shortly after startup.' : 'Automatic backups are off.');
+    list.innerHTML = d.backups.slice(0, 8).map(b => `<div class="bk-row">
+        <span class="bk-kind ${b.kind}">${KIND_LABEL[b.kind] || b.kind}</span>
+        <span class="when">${new Date(b.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}<small>${fmtBytes(b.size)}</small></span>
+        <a href="/admin/backups/${encodeURIComponent(b.name)}" download title="Download this backup">⬇</a>
+        <button onclick="startRestore({ file: '${b.name}' }, '${KIND_LABEL[b.kind] || ''} backup from ${escAttr(new Date(b.createdAt).toLocaleString())}')">Restore</button>
+        <button class="x" title="Delete this backup" onclick="deleteBackup('${b.name}')">✕</button></div>`).join('')
+      + (d.backups.length > 8 ? `<div class="sch-hint">…and ${d.backups.length - 8} older (kept on disk in the folder above)</div>` : '');
+  } catch (e) { list.innerHTML = ''; }
+}
+
+async function backupNow() {
+  try {
+    const r = await fetch('/admin/backups', { method: 'POST' });
+    if (!r.ok) throw new Error((await r.json()).error || 'failed');
+    toast('Backup saved'); loadBackups();
+  } catch (e) { toast('Backup failed: ' + e.message, true); }
+}
+async function deleteBackup(name) {
+  if (!confirm('Delete this backup file?')) return;
+  await fetch('/admin/backups/' + encodeURIComponent(name), { method: 'DELETE' });
+  loadBackups();
+}
+
+function pickRestoreFile(input) {
+  const f = input.files && input.files[0];
+  input.value = '';
+  if (!f) return;
+  if (f.size > 25 * 1024 * 1024) return toast('That file is too large to be a Hisho backup', true);
+  const fr = new FileReader();
+  fr.onload = () => {
+    let backup;
+    try { backup = JSON.parse(fr.result); } catch (_) { return toast("That file isn't valid JSON — is it a Hisho backup?", true); }
+    startRestore({ backup }, f.name);
+  };
+  fr.onerror = () => toast("Couldn't read that file", true);
+  fr.readAsText(f);
+}
+
+async function startRestore(payload, label) {
+  let pv;
+  try {
+    const r = await fetch('/admin/restore/preview', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    pv = await r.json();
+    if (!r.ok) throw new Error(pv.error || 'failed');
+  } catch (e) { return toast(e.message, true); }
+  const rows = [['Appointments', 'appointments'], ['Customers', 'customers'], ['Payments', 'payments'], ['Conversations', 'conversations'], ['Bentos', 'bentos'], ['Knowledge base (characters)', 'knowledgeBaseChars']];
+  const ov = document.createElement('div');
+  ov.className = 'move-overlay';
+  ov.innerHTML = `<div class="move-modal" role="dialog" aria-modal="true" aria-label="Restore a backup">
+    <div class="move-title">Restore this backup?</div>
+    <div class="move-who">${escHtml(label)}${pv.createdAt ? ' · made ' + new Date(pv.createdAt).toLocaleString() : ''}</div>
+    <table class="rs-table"><tr><th></th><th style="text-align:right">In the backup</th><th style="text-align:right">Right now</th></tr>
+      ${rows.map(([name, k]) => `<tr><td>${name}</td><td class="n">${pv.summary[k].toLocaleString()}</td><td class="n ${pv.summary[k] !== pv.current[k] ? 'chg' : ''}">${pv.current[k].toLocaleString()}</td></tr>`).join('')}</table>
+    <ul class="move-warn"><li>⚠️ This <b>replaces</b> your current data with the backup's.</li>
+      <li>A safety copy of what you have now is saved first, so you can undo it from the backup list.</li>
+      ${pv.includesSecrets ? '' : '<li>This backup has no API keys; the ones on this computer are kept.</li>'}</ul>
+    <div class="move-actions"><button class="btn-csv" id="rs-cancel">Cancel</button><button class="move-go warn" id="rs-go">Restore</button></div></div>`;
+  document.body.appendChild(ov);
+  const close = () => { ov.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+  document.addEventListener('keydown', onKey, true);
+  ov.addEventListener('mousedown', e => { if (e.target === ov) close(); });
+  ov.querySelector('#rs-cancel').onclick = close;
+  const go = ov.querySelector('#rs-go'); go.focus();
+  go.onclick = async () => {
+    go.disabled = true; go.textContent = 'Restoring…';
+    try {
+      const r = await fetch('/admin/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || 'failed');
+      close();
+      toast('Restored — reloading…');
+      setTimeout(() => location.reload(), 900);       // simplest way to make every page show the restored data
+    } catch (e) { toast('Restore failed: ' + e.message, true); go.disabled = false; go.textContent = 'Try again'; }
+  };
+}
 
 function escHtml(str) {
   return String(str)
@@ -4148,22 +4308,9 @@ function downloadCSV(rows, filename) {
 
 let accountsData = [];
 
-function exportAccountsCSV() {
-  downloadCSV(accountsData.map(c => ({
-    phone: c.phone, name: c.name, appointments: c.appointmentCount,
-    lastSeen: c.lastSeen || '', totalCharged: c.totalCharged, totalReceived: c.totalReceived,
-    totalRefunded: c.totalRefunded, balance: c.balance,
-  })), 'accounts.csv');
-}
+function exportAccountsCSV() { location.href = '/admin/export/customers.csv'; }
 
-function exportCalendarCSV() {
-  downloadCSV(appointments.map(a => ({
-    id: a.id, customerName: a.customerName, phone: a.phone || '',
-    service: a.service, date: a.date, time: a.time,
-    price: a.price, location: a.location || '', notes: a.notes || '',
-    bookedByBot: a.bookedByBot ? 'yes' : 'no', createdAt: a.createdAt,
-  })), 'appointments.csv');
-}
+function exportCalendarCSV() { location.href = '/admin/export/appointments.csv'; }   // server-built: spreadsheet-safe, UTF-8 for Excel
 
 // ── Calendar ────────────────────────────────────────────────────────────────
 let calView = 'month';

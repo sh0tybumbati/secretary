@@ -96,6 +96,17 @@ When the bot can't answer a factual question it escalates, and the question land
   "💡 You already answered this" — one click drafts a clean KB entry from your reply (AI-tidied when a model is available) for you to edit and save.
 - Ask Boss Chat "what couldn't you answer this week?" or "add the parking answer" — it can list and resolve gaps for you.
 
+## Backup, restore & export
+
+Everything Hisho knows lives in one file, so **Settings → Data & backup** makes it easy to protect:
+
+- **Automatic backups** — a copy is saved once a day to a `backups` folder next to your data file (the last 14 are kept; change it in the same panel). Backups made on your own computer include your API keys, since they sit right beside the data file that already holds them.
+- **Download backup** — one JSON file you can keep or move to another computer. API keys and tokens are **left out unless you tick the box**.
+- **Restore** — pick a backup file (or one from the list). You'll see what's in it next to what you have now, and a **safety copy of your current data is saved first**, so a wrong restore can be undone. Backups that fail validation (wrong file, corrupted, from a newer version) are refused before anything is touched. Keys already on this computer are kept if the backup has none.
+- **Spreadsheet exports** — Customers, Appointments, Payments and Feedback as CSV (Excel-friendly UTF-8). Cells that start with `=`, `+`, `-` or `@` are neutralised so a customer named `=HYPERLINK(…)` can't run in your spreadsheet.
+
+Also in the command palette: *Download a backup*, *Backups & restore*, *Export customers (CSV)*.
+
 ## Light & dark themes
 
 **Settings → Appearance** (or the ◐ button under the logo, or Ctrl/⌘ K → "Switch theme") picks **Auto**, **Light** or **Dark**. Auto follows your device's setting and

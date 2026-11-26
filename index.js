@@ -25,6 +25,7 @@ const setup = require("./setup");
 const { searchEntities } = require("./search");
 const takeover = require("./takeover");
 const moveLib = require("./move");
+const backupLib = require("./backup");
 const demoSeed = require("./demo/seed");
 const demoSandbox = require("./demo/sandbox");
 const demoBrain = require("./demo/brain");
@@ -49,6 +50,7 @@ if (DEMO) {
 } else if (process.env.ADMIN_PASSWORD) {
   app.use(basicAuth(process.env.ADMIN_PASSWORD));
 }
+app.use("/admin/restore", express.json({ limit: "30mb" }));   // a restore uploads a whole backup file
 app.use(express.json({ limit: "100kb" }));
 
 const demoMgr = DEMO
@@ -832,7 +834,7 @@ function buildCustomerSummary(phone, appointments, payments) {
   return { totalCharged, totalReceived, totalRefunded, balance: totalCharged - totalReceived + totalRefunded };
 }
 
-app.get("/admin/accounts", (req, res) => {
+function accountsList() {
   const appointments = loadAppointments();
   const payments = loadPayments();
   const phoneSet = new Set([
@@ -853,8 +855,10 @@ app.get("/admin/accounts", (req, res) => {
     return { phone, name, appointmentCount: appts.length, lastSeen, ...summary };
   });
   result.sort((a, b) => (b.lastSeen || "").localeCompare(a.lastSeen || ""));
-  res.json(result);
-});
+  return result;
+}
+
+app.get("/admin/accounts", (req, res) => res.json(accountsList()));
 
 app.get("/admin/accounts/:phone", (req, res) => {
   const phone = req.params.phone;
@@ -1165,6 +1169,139 @@ app.get("/admin/search", (req, res) => {
   });
 });
 
+// ── Backup, restore & export ──────────────────────────────────────────────────
+const backupDir = () => path.join(path.dirname(db.DATA_PATH), "backups");
+const backupKeep = () => Math.min(365, Math.max(1, parseInt(process.env.BACKUP_KEEP, 10) || 14));
+const demoOff = (res) => res.status(403).json({ error: "Not available in the demo." });
+
+// A backup written to this machine's disk includes secrets: it sits beside secretary.json, which already holds them.
+function writeBackupFile(kind) {
+  fs.mkdirSync(backupDir(), { recursive: true });
+  const name = backupLib.backupFileName(new Date(), kind);
+  fs.writeFileSync(path.join(backupDir(), name), JSON.stringify(backupLib.buildBackup(db.exportAll(), { includeSecrets: true })), { mode: 0o600 });
+  const doomed = backupLib.pickToDelete(fs.readdirSync(backupDir()), backupKeep());
+  doomed.forEach((n) => { try { fs.unlinkSync(path.join(backupDir(), n)); } catch (_) {} });
+  return name;
+}
+
+function listBackups() {
+  let names = [];
+  try { names = fs.readdirSync(backupDir()).filter((n) => backupLib.FILE_RE.test(n)); } catch (_) {}
+  return names.map((name) => {
+    const st = fs.statSync(path.join(backupDir(), name));
+    return { name, kind: backupLib.kindOf(name), size: st.size, createdAt: st.mtime.toISOString() };
+  }).sort((a, b) => b.name.localeCompare(a.name));
+}
+
+// After a restore the in-memory copies of chat logs, sessions and instructions must follow the new data.
+function reloadFromStore() {
+  const swap = (target, fresh) => {
+    if (Array.isArray(target)) target.splice(0, target.length, ...fresh);
+    else { Object.keys(target).forEach((k) => delete target[k]); Object.assign(target, fresh); }
+  };
+  const parse = (key, dflt) => { try { return JSON.parse(db.getKV(key) || JSON.stringify(dflt)); } catch (_) { return dflt; } };
+  swap(globalChatLog, parse("chat-log", {}));
+  swap(globalSessions, parse("sessions", {}));
+  swap(globalBossInstructions, parse("boss-instructions", []));
+  globalBossHistory.length = 0;
+  llmProbe = { at: 0, ok: false };
+}
+
+// Which backup is the request talking about: an uploaded one, or one stored on disk?
+function backupFromRequest(req) {
+  if (req.body?.file) {
+    const name = String(req.body.file);
+    if (!backupLib.FILE_RE.test(name)) return { error: "Unknown backup file." };
+    try { return { backup: JSON.parse(fs.readFileSync(path.join(backupDir(), name), "utf8")), source: name }; }
+    catch (_) { return { error: "Couldn't read that backup file." }; }
+  }
+  return { backup: req.body?.backup, source: "upload" };
+}
+
+app.get("/admin/backup", (req, res) => {
+  const b = backupLib.buildBackup(db.exportAll(), { includeSecrets: req.query.secrets === "1" && !DEMO });
+  res.setHeader("Content-Disposition", `attachment; filename="${backupLib.backupFileName(new Date(), "manual")}"`);
+  res.json(b);
+});
+
+app.post("/admin/restore/preview", (req, res) => {
+  if (DEMO) return demoOff(res);
+  const { backup, error } = backupFromRequest(req);
+  if (error) return res.status(400).json({ error });
+  const v = backupLib.validateBackup(backup);
+  if (!v.ok) return res.status(400).json({ error: v.error });
+  res.json({ ok: true, summary: v.summary, createdAt: backup.createdAt, includesSecrets: !!backup.includesSecrets, current: backupLib.summarize({ kv: db.exportAll().kv, settings: {} }) });
+});
+
+app.post("/admin/restore", (req, res) => {
+  if (DEMO) return demoOff(res);
+  const { backup, error } = backupFromRequest(req);
+  if (error) return res.status(400).json({ error });
+  const v = backupLib.validateBackup(backup);
+  if (!v.ok) return res.status(400).json({ error: v.error });
+  try {
+    const safety = writeBackupFile("pre-restore");                       // so a wrong restore can be undone
+    const settings = backupLib.settingsToApply(db.exportAll().settings, backup);
+    db.importAll({ settings, kv: backup.kv });
+    Object.entries(settings).forEach(([k, val]) => { process.env[k] = val; });
+    reloadFromStore();
+    logActivity({ type: "restore", counts: v.summary });
+    res.json({ ok: true, summary: v.summary, safetyCopy: safety });
+  } catch (err) {
+    res.status(500).json({ error: "Restore failed: " + err.message });
+  }
+});
+
+app.get("/admin/backups", (req, res) => {
+  if (DEMO) return demoOff(res);
+  res.json({ backups: listBackups(), auto: process.env.BACKUP_AUTO !== "false", keep: backupKeep(), dir: backupDir() });
+});
+app.post("/admin/backups", (req, res) => {
+  if (DEMO) return demoOff(res);
+  try { res.json({ ok: true, name: writeBackupFile("manual") }); } catch (err) { res.status(500).json({ error: err.message }); }
+});
+app.get("/admin/backups/:name", (req, res) => {
+  if (DEMO) return demoOff(res);
+  if (!backupLib.FILE_RE.test(req.params.name)) return res.status(404).json({ error: "not found" });
+  const p = path.join(backupDir(), req.params.name);
+  if (!fs.existsSync(p)) return res.status(404).json({ error: "not found" });
+  res.setHeader("Content-Disposition", `attachment; filename="${req.params.name}"`);
+  res.type("application/json").send(fs.readFileSync(p));
+});
+app.delete("/admin/backups/:name", (req, res) => {
+  if (DEMO) return demoOff(res);
+  if (!backupLib.FILE_RE.test(req.params.name)) return res.status(404).json({ error: "not found" });
+  try { fs.unlinkSync(path.join(backupDir(), req.params.name)); res.json({ ok: true }); } catch (_) { res.status(404).json({ error: "not found" }); }
+});
+
+// CSV exports (spreadsheet-safe: see backup.js)
+app.get("/admin/export/:what.csv", (req, res) => {
+  const what = req.params.what;
+  const real = (p) => p && p.phone !== "__preview__";
+  const rows = {
+    appointments: () => loadAppointments().filter(real),
+    customers: () => accountsList(),
+    payments: () => loadPayments().filter(real).map((p) => ({ ...p, description: p.description || "" })),
+    feedback: () => loadFeedback().filter(real),
+  }[what];
+  if (!rows) return res.status(404).json({ error: "unknown export" });
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="hisho-${what}-${new Date().toISOString().slice(0, 10)}.csv"`);
+  res.send(backupLib.toCsv(rows(), backupLib.COLUMNS[what]));
+});
+
+// Scheduled backup: once a day, kept for BACKUP_KEEP copies. Not in the demo (nothing is saved there).
+function runBackupCheck() {
+  if (DEMO || process.env.BACKUP_AUTO === "false") return;
+  try {
+    let names = [];
+    try { names = fs.readdirSync(backupDir()); } catch (_) {}
+    if (backupLib.autoBackupDue(names, Date.now())) { writeBackupFile("auto"); console.log("💾 Automatic backup saved"); }
+  } catch (err) { console.error("❌ Automatic backup failed:", err.message); }
+}
+setTimeout(runBackupCheck, parseInt(process.env.BACKUP_STARTUP_DELAY_MS, 10) || 20000);
+setInterval(runBackupCheck, 60 * 60 * 1000);
+
 // ── Setup checklist API ───────────────────────────────────────────────────────
 let llmProbe = { at: 0, ok: false };
 async function llmReachable() {
@@ -1454,6 +1591,8 @@ app.get("/admin/settings", (req, res) => {
     REMINDER_1H: process.env.REMINDER_1H ?? "true",
     INTERACTIVE_MESSAGES: process.env.INTERACTIVE_MESSAGES ?? "true",
     TAKEOVER_AUTO_RESUME_HOURS: process.env.TAKEOVER_AUTO_RESUME_HOURS || "12",
+    BACKUP_AUTO: process.env.BACKUP_AUTO ?? "true",
+    BACKUP_KEEP: process.env.BACKUP_KEEP || "14",
     DIGEST_ENABLED: process.env.DIGEST_ENABLED ?? "false",
     DIGEST_TIME: process.env.DIGEST_TIME || "08:00",
     REMINDER_REPLIES: process.env.REMINDER_REPLIES ?? "true",

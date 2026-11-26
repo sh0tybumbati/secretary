@@ -81,7 +81,7 @@ docker run -p 8080:8080 \
   -e DEMO_MODE=false -e ADMIN_PASSWORD='a-long-random-password' \
   -e SECRETARY_DATA=/data/secretary.json -v hisho-data:/data hisho
 ```
-- Mount a persistent volume at `/data` (that file holds all settings, customer data and API keys — treat it as a secret and back it up).
+- Mount a persistent volume at `/data` (that file holds all settings, customer data and API keys — treat it as a secret). Hisho saves a daily backup to `/data/backups` on the same volume; for real safety also copy that folder (or use **Settings → Data & backup → Download backup**) somewhere off the host.
 - Point the Meta WhatsApp webhook at `https://<your-host>/webhook` (this replaces the Cloudflare Tunnel from the README).
 - Single instance only. Use HTTPS (every host above provides it).
 - This is a single-business install, **not** a multi-tenant service — don't host several customers' data in one instance.

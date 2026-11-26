@@ -34,6 +34,19 @@ function setKV(key, value) {
   store.kv[key] = value; flush();
 }
 
+// Everything stored, for backups. Inside a demo sandbox the kv part is the visitor's own copy.
+function exportAll() {
+  const sb = ctx.current();
+  return { settings: { ...store.settings }, kv: { ...(sb ? sb.kv : store.kv) } };
+}
+
+// Replace all kv data and overlay the given settings (used by restore).
+function importAll({ settings = {}, kv = {} }) {
+  store.settings = { ...store.settings, ...settings };
+  store.kv = { ...kv };
+  flush();
+}
+
 function isEmpty() {
   return Object.keys(store.settings).length === 0 && Object.keys(store.kv).length === 0;
 }
@@ -91,6 +104,6 @@ function migrateLegacy(dir = process.cwd()) {
 module.exports = {
   DATA_PATH,
   getSetting, setSetting, allSettings,
-  getKV, setKV,
+  getKV, setKV, exportAll, importAll,
   isEmpty, migrateLegacy,
 };

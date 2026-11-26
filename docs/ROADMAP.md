@@ -14,7 +14,7 @@ Suggestions agreed to be implemented. Tick items off as they ship.
 - [x] Knowledge-base gap finder (unanswered questions → one-click KB entries) *(ideas: detect gaps from low-confidence answers, not only escalations; suggest KB rewrites when facts conflict; weekly 'top gaps' in the digest)*
 - [x] WhatsApp quick-reply buttons / lists for time slots *(ideas: buttons on booking confirmations, 'Add to calendar' link, service picker from the services list, WhatsApp flows for the whole booking form)*
 - [ ] Payments / deposits at booking
-- [ ] Backup & export (JSON, CSV, scheduled backups)
+- [x] Backup & export (JSON, CSV, scheduled backups) *(ideas: encrypted backups, off-site copy to cloud storage, per-customer data export/delete for privacy requests)*
 - [ ] Safety rails (rate limits, spam filter, owner-approval mode for risky actions)
 
 - [x] Bentos page — AI-made metric widgets *(first pass; ideas: drag-to-reorder, alerts when a metric crosses a threshold, custom date ranges)*
