@@ -2,6 +2,9 @@
 
 Suggestions agreed to be implemented. Tick items off as they ship.
 
+## Shipped alongside
+- [x] Public demo mode + landing page + deploy files *(see docs/DEPLOY.md; ideas: guided tour overlay in the demo, demo analytics, a hosted multi-tenant product)*
+
 ## Features
 - [x] Appointment reminders — templates, catch-up after downtime, C/X quick replies, reset on reschedule *(first pass)*
 - [x] Business hours, holidays, per-service durations, buffer time, out-of-hours auto-reply *(ideas: per-staff/resource calendars, minimum notice and max-advance booking limits, recurring annual holidays, time zones)*

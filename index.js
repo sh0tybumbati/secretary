@@ -18,10 +18,86 @@ const schedule = require("./schedule");
 const digest = require("./digest");
 const gapsLib = require("./gaps");
 const interactive = require("./interactive");
+const ctx = require("./context");
+const { basicAuth } = require("./auth");
+const demoSeed = require("./demo/seed");
+const demoSandbox = require("./demo/sandbox");
+const demoBrain = require("./demo/brain");
+const demoLimits = require("./demo/limits");
 
 const app = express();
-app.use(express.json());
+
+// ── Hosting modes ─────────────────────────────────────────────────────────────
+// DEMO_MODE=true  → public demo: every visitor gets an isolated sandbox of sample
+//                   data, settings are read-only, WhatsApp is off, nothing is saved.
+// ADMIN_PASSWORD  → password-protect the dashboard when hosting a real instance.
+const DEMO = process.env.DEMO_MODE === "true";
+const demoScripted = DEMO && process.env.DEMO_LLM !== "real"; // scripted assistant: free, deterministic
+if (DEMO) {
+  app.set("trust proxy", 1); // behind the host's proxy: req.ip is the visitor, cookies can be Secure
+  // Fixed demo business; and make sure the demo can never reach a real WhatsApp account.
+  Object.assign(process.env, demoSeed.BUSINESS, { INTERACTIVE_MESSAGES: "true", STRICT_MODE: "false", AUTO_CONFIRM: "true", SLOT_MINUTES: "30", REMINDER_24H: "true", REMINDER_1H: "true", REMINDER_REPLIES: "true", FOLLOWUP_MESSAGES: "true", DIGEST_ENABLED: "false" });
+  for (const k of ["WHATSAPP_TOKEN", "WHATSAPP_PHONE_ID", "OWNER_PHONE", "VERIFY_TOKEN"]) delete process.env[k];
+  if (!demoScripted && !process.env.LLM_API_KEY && (process.env.LLM_PROVIDER || "local") !== "local") {
+    console.warn("⚠️  DEMO_LLM=real but no LLM_API_KEY is set — chat will fail. Use DEMO_LLM=scripted (default) for a free demo.");
+  }
+} else if (process.env.ADMIN_PASSWORD) {
+  app.use(basicAuth(process.env.ADMIN_PASSWORD));
+}
+app.use(express.json({ limit: "100kb" }));
+
+const demoMgr = DEMO
+  ? demoSandbox.createManager({
+      seed: (now) => demoSeed.buildSandbox(now),
+      ttlMs: (parseInt(process.env.DEMO_TTL_MIN, 10) || 60) * 60000,
+      max: parseInt(process.env.DEMO_MAX_SANDBOXES, 10) || 200,
+    })
+  : null;
+const DEMO_CTA = process.env.DEMO_CTA_URL || "https://hisho.ai";
+const DEMO_DOWNLOAD = process.env.DEMO_DOWNLOAD_URL || "https://github.com/Sh0tybumbati/secretary/releases/latest";
+
+if (DEMO) {
+  const newBoxLimiter = demoLimits.createLimiter({ windowMs: 3600000, max: 30 });       // new sandboxes per IP per hour
+  const llmLimiter = {                                                                    // chat-ish calls per 10 min
+    sandbox: demoLimits.createLimiter({ windowMs: 10 * 60000, max: 60 }),
+    ip: demoLimits.createLimiter({ windowMs: 10 * 60000, max: 300 }),
+  };
+  app.use(["/admin", "/demo"], (req, res, next) => {
+    const id = demoSandbox.parseCookie(req.headers.cookie, demoSandbox.COOKIE);
+    if (!demoMgr.get(id) && !newBoxLimiter.hit("ip:" + req.ip).ok) {
+      return res.status(429).json({ error: "Too many new demo sessions from your network — try again later." });
+    }
+    next();
+  }, demoMgr.middleware({ secure: process.env.NODE_ENV === "production" }));
+
+  // Guardrails: no real changes to the (shared) configuration, no messaging, bounded input.
+  const llmCalls = demoLimits.limitMiddleware(llmLimiter, "chat messages");
+  const clip = (field) => (req, _res, next) => { if (typeof req.body?.[field] === "string") req.body[field] = req.body[field].slice(0, 500); next(); };
+  app.post("/admin/simulate", llmCalls, clip("message"));
+  app.post("/admin/chat", llmCalls, clip("message"));
+  app.post("/admin/bentos/ai", llmCalls, clip("prompt"));
+  app.post("/admin/kb/pending/:id/draft", llmCalls);
+  app.post("/admin/settings", (_req, res) => res.json({ ok: true, message: "This is a demo — settings are read-only, nothing was changed." }));
+  app.get("/admin/models", (_req, res) => res.json({ models: ["scripted-demo-assistant"], source: "demo" }));
+  app.use(["/webhook"], (_req, res) => res.sendStatus(404));
+
+  app.post("/demo/reset", (req, res) => { demoMgr.reset(req.sandbox.id); res.json({ ok: true }); });
+}
+app.get("/demo/info", (req, res) => {
+  if (!DEMO) return res.json({ demo: false });
+  const ttl = (parseInt(process.env.DEMO_TTL_MIN, 10) || 60);
+  res.json({ demo: true, assistant: demoScripted ? "scripted" : "ai", idleResetMinutes: ttl, ctaUrl: DEMO_CTA, downloadUrl: DEMO_DOWNLOAD, business: process.env.BUSINESS_NAME });
+});
+
 app.use(express.static(path.join(__dirname, "public")));
+
+
+// In-memory stores that are per-visitor in demo mode (see context.js).
+const CL = () => ctx.mem("chatLog", globalChatLog);
+const AL = () => ctx.mem("activityLog", globalActivityLog);
+const BI = () => ctx.mem("bossInstructions", globalBossInstructions);
+const SS = () => ctx.mem("sessions", globalSessions);
+const BH = () => ctx.mem("bossHistory", globalBossHistory);
 
 // ── Single-file store: migrate legacy files, hydrate settings ─────────────────
 // All settings + data live in secretary.db. On first run we import any pre-existing
@@ -172,23 +248,23 @@ function loadSessions() {
 function saveSessions() {
   const now = Date.now();
   const out = {};
-  for (const [phone, s] of Object.entries(sessions)) {
+  for (const [phone, s] of Object.entries(SS())) {
     if (phone !== "__preview__" && now - s.lastActive <= SESSION_TIMEOUT_MS) out[phone] = s;
   }
   try { db.setKV("sessions", JSON.stringify(out, null, 2)); } catch (_) {}
 }
 
 // ── Chat log (persistent per-phone history) ───────────────────────────────────
-const chatLog = (() => { try { return JSON.parse(db.getKV("chat-log") || "{}"); } catch (_) { return {}; } })();
+const globalChatLog = (() => { try { return JSON.parse(db.getKV("chat-log") || "{}"); } catch (_) { return {}; } })();
 
 function saveChatLog() {
-  try { db.setKV("chat-log", JSON.stringify(chatLog, null, 2)); } catch (_) {}
+  try { db.setKV("chat-log", JSON.stringify(CL(), null, 2)); } catch (_) {}
 }
 
 function appendChatLog(phone, role, content, meta = {}) {
-  if (!chatLog[phone]) chatLog[phone] = [];
-  chatLog[phone].push({ role, content, ts: new Date().toISOString(), ...meta });
-  if (chatLog[phone].length > 500) chatLog[phone] = chatLog[phone].slice(-500);
+  if (!CL()[phone]) CL()[phone] = [];
+  CL()[phone].push({ role, content, ts: new Date().toISOString(), ...meta });
+  if (CL()[phone].length > 500) CL()[phone] = CL()[phone].slice(-500);
   saveChatLog();
 }
 
@@ -228,10 +304,10 @@ function loadEscalations() {
 function saveEscalations(list) { db.setKV("escalations", JSON.stringify(list, null, 2)); }
 
 // ── Activity log (last 100 entries) ──────────────────────────────────────────
-const activityLog = [];
+const globalActivityLog = [];
 function logActivity(entry) {
-  activityLog.unshift({ ...entry, timestamp: new Date().toISOString() });
-  if (activityLog.length > 100) activityLog.pop();
+  AL().unshift({ ...entry, timestamp: new Date().toISOString() });
+  if (AL().length > 100) AL().pop();
 }
 
 // ── Boss instructions — persisted, injected into every customer conversation ──
@@ -240,24 +316,26 @@ function loadBossInstructions() {
 }
 
 function saveBossInstructions() {
-  db.setKV("boss-instructions", JSON.stringify(bossInstructions, null, 2));
+  db.setKV("boss-instructions", JSON.stringify(BI(), null, 2));
 }
 
-const bossInstructions = loadBossInstructions();
+const globalBossInstructions = loadBossInstructions();
 
 // ── Customer session store ────────────────────────────────────────────────────
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000;
-const sessions = loadSessions();
+const globalSessions = loadSessions();
 
 function getSession(phone) {
   const now = Date.now();
-  if (!sessions[phone] || now - sessions[phone].lastActive > SESSION_TIMEOUT_MS) {
-    sessions[phone] = { history: [], lastActive: now };
+  if (!SS()[phone] || now - SS()[phone].lastActive > SESSION_TIMEOUT_MS) {
+    SS()[phone] = { history: [], lastActive: now };
   }
-  sessions[phone].lastActive = now;
-  clearTimeout(saveSessionsTimer);
-  saveSessionsTimer = setTimeout(saveSessions, 2000);
-  return sessions[phone];
+  SS()[phone].lastActive = now;
+  if (!ctx.current()) {                 // demo sandboxes live in memory only
+    clearTimeout(saveSessionsTimer);
+    saveSessionsTimer = setTimeout(saveSessions, 2000);
+  }
+  return SS()[phone];
 }
 
 // ── System prompts ────────────────────────────────────────────────────────────
@@ -308,8 +386,8 @@ IMPORTANT:
     ? `\n- After booking a verified slot, confirm it directly to the customer.`
     : `\n- After booking, tell the customer the team will confirm shortly.`;
 
-  if (bossInstructions.length > 0) {
-    prompt += `\n\nADDITIONAL INSTRUCTIONS FROM BUSINESS OWNER:\n${bossInstructions.map((inst, i) => `${i + 1}. ${inst}`).join("\n")}`;
+  if (BI().length > 0) {
+    prompt += `\n\nADDITIONAL INSTRUCTIONS FROM BUSINESS OWNER:\n${BI().map((inst, i) => `${i + 1}. ${inst}`).join("\n")}`;
   }
 
   const kb = loadKB();
@@ -373,7 +451,7 @@ ${loadKB() || "(empty)"}
 
 
 Current active instructions:
-${bossInstructions.length > 0 ? bossInstructions.map((i, n) => `${n + 1}. ${i}`).join("\n") : "(none yet)"}`;
+${BI().length > 0 ? BI().map((i, n) => `${n + 1}. ${i}`).join("\n") : "(none yet)"}`;
 }
 
 // ── LLM call ──────────────────────────────────────────────────────────────────
@@ -523,7 +601,7 @@ function pushPending(item) {
 }
 
 // What the owner wrote to the customers who asked this (used to draft a KB entry).
-const ownerAnswerFor = (gap) => gapsLib.ownerAnswerFor(gap, chatLog);
+const ownerAnswerFor = (gap) => gapsLib.ownerAnswerFor(gap, CL());
 const gapsRanked = () => gapsLib.rankGaps(loadPending());
 
 // ── Bentos storage ────────────────────────────────────────────────────────────
@@ -539,7 +617,7 @@ function loadBentos() {
 function saveBentos(list) { db.setKV("bentos", JSON.stringify(list, null, 2)); }
 function getBentoData() {
   const messages = [];
-  for (const [phone, msgs] of Object.entries(chatLog)) {
+  for (const [phone, msgs] of Object.entries(CL())) {
     if (phone === PREVIEW_PHONE || phone === "preview") continue;
     for (const m of msgs) messages.push({ ts: m.ts, role: m.role });
   }
@@ -620,11 +698,13 @@ function buildJsonComplete(maxTokens = 600) {
 async function runConversation({ messages, channel, phone, maxTokens = 600 }) {
   const provider = process.env.LLM_PROVIDER || "local";
   const model = process.env.LM_MODEL || "local-model";
-  const complete = makeComplete({
-    provider, model, cache: capabilityCache,
-    buildNative: () => buildNativeComplete(maxTokens),
-    buildJson: () => buildJsonComplete(maxTokens),
-  });
+  const complete = demoScripted
+    ? demoBrain.makeComplete(channel)
+    : makeComplete({
+        provider, model, cache: capabilityCache,
+        buildNative: () => buildNativeComplete(maxTokens),
+        buildJson: () => buildJsonComplete(maxTokens),
+      });
   const schemas = toolRegistry.schemasForChannel(channel);
   const userText = [...messages].reverse().find((m) => m.role === "user")?.content || "";
   const dispatch = (name, args) => toolRegistry.dispatch(name, args, { phone, channel, userText });
@@ -634,7 +714,7 @@ async function runConversation({ messages, channel, phone, maxTokens = 600 }) {
 
 // ── Admin routes ──────────────────────────────────────────────────────────────
 
-app.get("/admin/logs", (req, res) => res.json(activityLog));
+app.get("/admin/logs", (req, res) => res.json(AL()));
 
 // ── Appointments API ──────────────────────────────────────────────────────────
 app.get("/admin/appointments", (req, res) => {
@@ -689,12 +769,12 @@ app.get("/admin/accounts", (req, res) => {
   const payments = loadPayments();
   const phoneSet = new Set([
     ...appointments.map(a => a.phone).filter(p => p && p !== "__preview__"),
-    ...Object.keys(chatLog).filter(p => p !== "__preview__"),
+    ...Object.keys(CL()).filter(p => p !== "__preview__"),
   ]);
   const result = [...phoneSet].map(phone => {
     const appts = appointments.filter(a => a.phone === phone);
     const pmnts = payments.filter(p => p.phone === phone);
-    const history = chatLog[phone] || [];
+    const history = CL()[phone] || [];
     const name = appts.length
       ? ([...appts].sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))[0].customerName || phone)
       : phone;
@@ -713,7 +793,7 @@ app.get("/admin/accounts/:phone", (req, res) => {
   const appointments = loadAppointments().filter(a => a.phone === phone)
     .sort((a, b) => (a.date || "").localeCompare(b.date || ""));
   const payments = loadPayments().filter(p => p.phone === phone);
-  const history = chatLog[phone] || [];
+  const history = CL()[phone] || [];
   const name = appointments.length
     ? ([...appointments].sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || ""))[0].customerName || phone)
     : phone;
@@ -766,7 +846,7 @@ app.get("/admin/analytics", (req, res) => {
     return Object.entries(counts).map(([date, count]) => ({ date, count }));
   }
 
-  const allMsgItems = Object.entries(chatLog)
+  const allMsgItems = Object.entries(CL())
     .filter(([p]) => p !== "__preview__")
     .flatMap(([, msgs]) => msgs.map(m => ({ createdAt: m.ts })));
 
@@ -775,7 +855,7 @@ app.get("/admin/analytics", (req, res) => {
 
   const phones = new Set([
     ...appointments.map(a => a.phone),
-    ...Object.keys(chatLog),
+    ...Object.keys(CL()),
   ].filter(p => p && p !== "__preview__"));
 
   res.json({
@@ -845,6 +925,14 @@ app.post("/admin/simulate", async (req, res) => {
     const escalated = result.actions.some((a) => a.name === "escalate_to_human");
 
     logActivity({ type: "message", phone: "preview", incomingText: message, reply: cleanReply, escalated });
+    if (DEMO) {
+      // In the demo the "customer" is the visitor: keep the thread and let escalations reach
+      // the Needs-you inbox so the whole loop (chat → escalate → reply) can be tried.
+      appendChatLog(PREVIEW_PHONE, "user", message);
+      appendChatLog(PREVIEW_PHONE, "assistant", cleanReply);
+      const esc1 = result.actions.find((a) => a.name === "escalate_to_human");
+      if (esc1) saveEscalations(esc.recordEscalation(loadEscalations(), { phone: PREVIEW_PHONE, reason: esc1.args?.reason, message, id: makeId() }).list);
+    }
     res.json({ reply: cleanReply, escalated, bookings, interactive: interactiveFromActions(result.actions, cleanReply) });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -852,7 +940,7 @@ app.post("/admin/simulate", async (req, res) => {
 });
 
 app.post("/admin/simulate/reset", (req, res) => {
-  delete sessions[PREVIEW_PHONE];
+  delete SS()[PREVIEW_PHONE];
   res.json({ ok: true });
 });
 
@@ -890,7 +978,7 @@ app.get("/admin/kb/pending", (req, res) => {
   const items = gapsRanked().map((g) => ({
     ...g,
     ownerAnswer: ownerAnswerFor(g),
-    recentChat: (chatLog[g.phone] || []).filter((m) => m.content && m.content.trim()).slice(-5),
+    recentChat: (CL()[g.phone] || []).filter((m) => m.content && m.content.trim()).slice(-5),
   }));
   res.json({ items, count: items.length });
 });
@@ -901,6 +989,7 @@ app.post("/admin/kb/pending/:id/draft", async (req, res) => {
   if (!gap) return res.status(404).json({ error: "not found" });
   const owner = ownerAnswerFor(gap);
   if (!owner) return res.json({ draft: "", source: "none" });
+  if (demoScripted) return res.json({ draft: owner, source: "owner-reply" });
   try {
     const out = await callLLM([
       { role: "system", content: "You turn a business owner's reply to a customer into a short, standalone knowledge-base answer. Write 1-3 plain sentences in the business's voice, no greeting or sign-off, keep every number, price and time exactly as given, and add nothing that isn't in the reply. Output only the answer text." },
@@ -931,20 +1020,20 @@ app.delete("/admin/kb/pending/:id", (req, res) => {
   res.json({ ok: true });
 });
 
-app.get("/admin/instructions", (req, res) => res.json({ instructions: bossInstructions }));
+app.get("/admin/instructions", (req, res) => res.json({ instructions: BI() }));
 
 app.post("/admin/instructions", (req, res) => {
   const { instruction } = req.body;
   if (!instruction?.trim()) return res.status(400).json({ error: "instruction required" });
-  bossInstructions.push(instruction.trim());
+  BI().push(instruction.trim());
   saveBossInstructions();
-  res.json({ ok: true, count: bossInstructions.length });
+  res.json({ ok: true, count: BI().length });
 });
 
 app.delete("/admin/instructions/:index", (req, res) => {
   const idx = parseInt(req.params.index);
-  if (idx >= 0 && idx < bossInstructions.length) {
-    bossInstructions.splice(idx, 1);
+  if (idx >= 0 && idx < BI().length) {
+    BI().splice(idx, 1);
     saveBossInstructions();
     res.json({ ok: true });
   } else {
@@ -953,14 +1042,14 @@ app.delete("/admin/instructions/:index", (req, res) => {
 });
 
 // Boss chat keeps its own conversation history
-const bossHistory = [];
+const globalBossHistory = [];
 
 app.post("/admin/chat", async (req, res) => {
   const { message } = req.body;
   if (!message?.trim()) return res.status(400).json({ error: "message required" });
 
-  bossHistory.push({ role: "user", content: message });
-  if (bossHistory.length > 30) bossHistory.splice(0, bossHistory.length - 30);
+  BH().push({ role: "user", content: message });
+  if (BH().length > 30) BH().splice(0, BH().length - 30);
 
   try {
     const result = await runConversation({
@@ -970,13 +1059,13 @@ app.post("/admin/chat", async (req, res) => {
       maxTokens: 1000,
     });
     const reply = result.reply;
-    bossHistory.push({ role: "assistant", content: reply });
+    BH().push({ role: "assistant", content: reply });
     const kbAdded = result.actions.some((a) => (a.name === "add_kb" || a.name === "replace_kb") && a.result.saved);
 
     // Auto-detect behavioural instructions and persist
     const isInstruction = /^(from now on|always|never|don't|do not|make sure|when a customer|if a customer|tell customers|stop|start)/i.test(message.trim());
     if (isInstruction) {
-      bossInstructions.push(message.trim());
+      BI().push(message.trim());
       saveBossInstructions();
     }
 
@@ -1036,8 +1125,8 @@ app.get("/admin/escalations", (req, res) => {
     open: esc.openCount(list),
     items: list.map((e) => ({
       ...e,
-      name: customerName(e.phone),
-      thread: (chatLog[e.phone] || []).filter((m) => m.content && m.content.trim()).slice(-6).map((m) => ({ role: m.role, content: m.content, ts: m.ts })),
+      name: e.phone === PREVIEW_PHONE ? "You (Test Customer)" : customerName(e.phone),
+      thread: (CL()[e.phone] || []).filter((m) => m.content && m.content.trim()).slice(-6).map((m) => ({ role: m.role, content: m.content, ts: m.ts })),
     })),
   });
 });
@@ -1397,7 +1486,7 @@ app.post("/admin/broadcast", async (req, res) => {
   if (filter === "customers") {
     appointments.forEach(a => { if (a.phone && a.phone !== "__preview__") phoneSet.add(a.phone); });
   } else {
-    Object.keys(chatLog).forEach(p => { if (p !== "__preview__") phoneSet.add(p); });
+    Object.keys(CL()).forEach(p => { if (p !== "__preview__") phoneSet.add(p); });
     appointments.forEach(a => { if (a.phone && a.phone !== "__preview__") phoneSet.add(a.phone); });
   }
   const phones = [...phoneSet];
@@ -1414,7 +1503,7 @@ app.post("/admin/broadcast", async (req, res) => {
 app.get("/admin/feedback", (req, res) => res.json(loadFeedback()));
 
 app.get("/health", (req, res) => {
-  res.json({ status: "ok", sessions: Object.keys(sessions).length });
+  res.json({ status: "ok", sessions: Object.keys(SS()).length });
 });
 
 // ── Reminder & feedback scheduler ─────────────────────────────────────────────
@@ -1546,6 +1635,11 @@ function startServer() {
   });
 }
 
+if (DEMO) {
+  // Hosted demo: no browser to open, no other instance to take over from.
+  app.listen(PORT, () => console.log(`\n🌸 Hisho demo running on port ${PORT} (${demoScripted ? "scripted assistant" : "real AI model"})`))
+    .on("error", (err) => { console.error(err.message); process.exit(1); });
+} else
 axios.get(`${url}/health`, { timeout: 2000 })
   .then(() => {
     console.log(`✅ Hisho already running — opening dashboard`);

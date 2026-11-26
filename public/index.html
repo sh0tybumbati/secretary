@@ -1317,9 +1317,31 @@
   .wa-opt:disabled { opacity: .45; cursor: default; } .wa-opt.picked { opacity: 1; border-color: var(--green); color: var(--green); }
   .wa-options.list { background: var(--raised); border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
   .wa-list-head { color: var(--accent); font-weight: 700; font-size: 12px; text-align: center; padding: 2px 0 4px; }
+
+  /* ── Demo mode ── */
+  #demo-bar { position: fixed; top: 0; left: 0; right: 0; height: 38px; z-index: 2000; display: none; align-items: center; gap: 14px; padding: 0 16px; background: linear-gradient(90deg, #3b1f3a, #1e2d45); border-bottom: 1px solid var(--accent); color: var(--text); font-size: 12px; }
+  #demo-bar b { color: #f9a8d4; }
+  #demo-bar .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #demo-bar a, #demo-bar button { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); color: var(--text); border-radius: 6px; padding: 4px 10px; font-size: 11px; font-family: var(--sans); cursor: pointer; text-decoration: none; white-space: nowrap; }
+  #demo-bar a.cta { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  #demo-bar a:hover, #demo-bar button:hover { filter: brightness(1.2); }
+  body.demo { height: calc(100vh - 38px); margin-top: 38px; }
+  body.demo #demo-bar { display: flex; }
+  @media (max-width: 760px) { #demo-bar .hide-sm { display: none; } }
+  .demo-chips { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 24px 0; }
+  .demo-chips span { font-size: 10px; color: var(--text-muted); font-family: var(--mono); text-transform: uppercase; letter-spacing: .05em; align-self: center; margin-right: 2px; }
+  .demo-chips button { background: var(--accent-dim); border: 1px solid var(--accent-glow); color: var(--accent); border-radius: 14px; padding: 4px 11px; font-size: 11px; cursor: pointer; font-family: var(--sans); }
+  .demo-chips button:hover { background: var(--accent-glow); }
 </style>
 </head>
 <body>
+
+<div id="demo-bar">
+  <div class="grow">🌸 <b>Hisho demo</b> · sample business <span id="demo-biz"></span> · your changes are private to you<span class="hide-sm" id="demo-note"></span></div>
+  <button onclick="resetDemo()" title="Restore the sample data">↺ Reset demo</button>
+  <a class="hide-sm" id="demo-dl" href="#" target="_blank" rel="noopener">⬇ Download</a>
+  <a class="cta" id="demo-cta" href="#" target="_blank" rel="noopener">hisho.ai →</a>
+</div>
 
 <!-- ── Sidebar ──────────────────────────────────────────────────────────────── -->
 <nav id="sidebar">
@@ -2936,6 +2958,45 @@ async function sendDigestNow() {
     toast('Digest sent to your phone');
   } catch (e) { toast(e.message, true); }
 }
+
+
+// ── Demo mode (hosted demo only) ────────────────────────────────────────────
+async function resetDemo() {
+  if (!confirm('Reset the demo? Your changes will be replaced by the original sample data.')) return;
+  await fetch('/demo/reset', { method: 'POST' });
+  location.reload();
+}
+
+function demoChips(inputId, label, chips, send) {
+  const input = document.getElementById(inputId);
+  if (!input) return;
+  const host = input.closest('.chat-input-wrap, .chat-input-area, .bento-ask') || input.parentElement;
+  const row = document.createElement('div');
+  row.className = 'demo-chips';
+  row.innerHTML = `<span>${label}</span>`;
+  chips.forEach(text => {
+    const b = document.createElement('button');
+    b.textContent = text;
+    b.onclick = () => { input.value = text; send(); };
+    row.appendChild(b);
+  });
+  host.parentElement.insertBefore(row, host);
+}
+
+(async function initDemo() {
+  try {
+    const d = await fetch('/demo/info').then(r => r.json());
+    if (!d.demo) return;
+    document.body.classList.add('demo');
+    document.getElementById('demo-biz').textContent = '“' + (d.business || 'Sakura Hair Studio') + '”';
+    document.getElementById('demo-cta').href = d.ctaUrl;
+    document.getElementById('demo-dl').href = d.downloadUrl;
+    if (d.assistant === 'scripted') document.getElementById('demo-note').textContent = ' · the demo assistant is scripted — yours uses the AI model you choose';
+    demoChips('preview-input', 'Try:', ['Hi!', "I'd like to book a haircut", 'How much is a color?', "What's your cancellation policy?", 'Do you sell gift cards?', "I was charged twice and I'm unhappy"], sendPreviewMessage);
+    demoChips('chat-input', 'Try:', ['Track my cancellations', "What couldn't you answer this week?", "We're closed Dec 24 to 26", 'Show my schedule'], sendMessage);
+    demoChips('bento-ai-input', 'Try:', ['track revenue', 'show no-shows', 'busiest hours', 'walk-ins'], askBentoAI);
+  } catch (e) {}
+})();
 
 function escHtml(str) {
   return String(str)

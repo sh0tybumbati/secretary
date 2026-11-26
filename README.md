@@ -53,6 +53,14 @@ without affecting the schedule. You can also tell Boss Chat: "send me a digest a
 The bot only offers — and now only *books* — times that fit all of this; invented or off-hours times are rejected.
 You can also just tell Boss Chat: "we're closed Dec 24–26", "Saturdays are 10 to 2 now", "colour takes 90 minutes".
 
+## Online demo & landing page
+
+- **`site/`** is the marketing page for hisho.ai — static HTML, no build step (preview it with any static server).
+- **`DEMO_MODE=true`** runs a public demo: each visitor gets an isolated sandbox of a fictional salon with a scripted assistant,
+  read-only settings, WhatsApp disabled, and nothing saved. Try it locally: `DEMO_MODE=true node index.js`.
+- **`ADMIN_PASSWORD`** protects the dashboard if you host a real instance online.
+- A `Dockerfile`, `fly.toml` and a step-by-step guide are in **[docs/DEPLOY.md](docs/DEPLOY.md)**.
+
 ## Appointment reminders
 
 Hisho messages customers automatically (Settings → Automation / Reminder messages):

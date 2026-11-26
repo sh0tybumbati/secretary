@@ -1,0 +1,14 @@
+node_modules
+.git
+.github
+src-tauri
+site
+docs
+test
+dist
+secretary.json
+*.bak
+.env
+*.md
+!README.md
+Dockerfile

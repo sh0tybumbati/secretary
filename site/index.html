@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hisho 秘書 — your AI secretary for WhatsApp</title>
+<meta name="description" content="Hisho answers your customers on WhatsApp, books and reschedules appointments against your real hours, and tells you only what needs a human. Runs on your own computer; your data stays in one file.">
+<meta name="theme-color" content="#070b14">
+<link rel="icon" href="img/favicon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Hisho 秘書 — your AI secretary for WhatsApp">
+<meta property="og:description" content="Books appointments, answers customers, escalates only what needs you. Try the live demo.">
+<meta property="og:image" content="https://hisho.ai/img/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --void: #070b14; --deep: #0c1220; --surface: #111827; --raised: #1a2235;
+    --border: #1e2d45; --text: #e2e8f0; --muted: #94a3b8; --dim: #64748b;
+    --accent: #3b82f6; --accent-2: #60a5fa; --sakura: #f9a8d4; --green: #10b981;
+    --display: 'Syne', system-ui, sans-serif; --body: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif; --mono: 'JetBrains Mono', ui-monospace, monospace;
+    --max: 1120px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; color-scheme: dark; }
+  body { background: var(--void); color: var(--text); font-family: var(--body); line-height: 1.6; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+  img { max-width: 100%; display: block; }
+  a { color: var(--accent-2); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  :focus-visible { outline: 2px solid var(--sakura); outline-offset: 3px; border-radius: 6px; }
+  .wrap { max-width: var(--max); margin: 0 auto; padding: 0 20px; }
+  .skip { position: absolute; left: -999px; top: 8px; background: var(--accent); color: #fff; padding: 8px 14px; border-radius: 6px; z-index: 99; }
+  .skip:focus { left: 8px; }
+
+  /* Nav */
+  nav.top { position: sticky; top: 0; z-index: 50; background: rgba(7,11,20,.82); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
+  nav.top .wrap { display: flex; align-items: center; gap: 22px; height: 62px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-family: var(--display); font-weight: 800; font-size: 20px; color: var(--text); letter-spacing: .01em; }
+  .brand:hover { text-decoration: none; }
+  .brand img { width: 30px; height: 30px; border-radius: 8px; }
+  .brand small { font-family: var(--body); font-weight: 400; color: var(--dim); font-size: 15px; }
+  nav.top .links { display: flex; gap: 22px; margin-left: auto; font-size: 14px; }
+  nav.top .links a { color: var(--muted); }
+  nav.top .links a:hover { color: var(--text); text-decoration: none; }
+  nav.top .links a.btn-primary, nav.top .links a.btn-primary:hover { color: #fff; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 20px; border-radius: 10px; font-weight: 600; font-size: 15px; border: 1px solid transparent; cursor: pointer; transition: transform .12s, background .12s, border-color .12s; }
+  .btn:hover { text-decoration: none; transform: translateY(-1px); }
+  .btn-primary { background: var(--accent); color: #fff; box-shadow: 0 6px 24px rgba(59,130,246,.35); }
+  .btn-primary:hover { background: #2563eb; }
+  .btn-ghost { background: transparent; color: var(--text); border-color: var(--border); }
+  .btn-ghost:hover { border-color: var(--accent-2); }
+  nav.top .btn { padding: 8px 16px; font-size: 14px; }
+  @media (max-width: 760px) { nav.top .links a:not(.btn) { display: none; } nav.top .links { gap: 0; } }
+
+  /* Hero */
+  .hero { position: relative; padding: 76px 0 40px; text-align: center; }
+  .hero::before { content: ""; position: absolute; inset: -80px 0 auto; height: 520px; background: radial-gradient(60% 60% at 50% 0%, rgba(249,168,212,.16), transparent 70%), radial-gradient(50% 50% at 80% 10%, rgba(59,130,246,.18), transparent 70%); pointer-events: none; }
+  .kicker { display: inline-flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 12px; color: var(--sakura); border: 1px solid rgba(249,168,212,.3); border-radius: 999px; padding: 5px 14px; background: rgba(249,168,212,.07); }
+  h1 { font-family: var(--display); font-weight: 800; font-size: clamp(34px, 5.4vw, 60px); line-height: 1.08; letter-spacing: -.02em; margin: 22px auto 18px; max-width: 900px; }
+  h1 em { font-style: normal; background: linear-gradient(100deg, var(--sakura), var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lede { max-width: 640px; margin: 0 auto 30px; color: var(--muted); font-size: clamp(16px, 2vw, 19px); }
+  .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .fine { margin-top: 16px; color: var(--dim); font-size: 13px; }
+  .shots { position: relative; margin: 56px auto 0; max-width: 1000px; }
+  .frame { border: 1px solid var(--border); border-radius: 14px; overflow: hidden; background: var(--deep); box-shadow: 0 30px 80px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.02); }
+  .frame .bar { height: 30px; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 6px; padding: 0 12px; }
+  .frame .bar i { width: 10px; height: 10px; border-radius: 50%; background: #334155; display: block; }
+  .frame img { width: 100%; height: auto; }
+  .shots .float { position: absolute; right: -2%; bottom: -14%; width: 40%; transform: rotate(1.5deg); }
+  @media (max-width: 760px) { .shots .float { position: static; width: 78%; margin: -28px auto 0; transform: none; } }
+
+  /* Sections */
+  section { padding: 84px 0; }
+  .eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--accent-2); margin-bottom: 12px; }
+  h2 { font-family: var(--display); font-weight: 800; font-size: clamp(28px, 4vw, 42px); line-height: 1.12; letter-spacing: -.015em; margin-bottom: 14px; max-width: 760px; }
+  .sub { color: var(--muted); max-width: 640px; font-size: 17px; }
+  .center { text-align: center; } .center h2, .center .sub { margin-left: auto; margin-right: auto; }
+
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; margin-top: 44px; counter-reset: s; }
+  .step { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 26px 24px; position: relative; }
+  .step::before { counter-increment: s; content: counter(s); font-family: var(--display); font-weight: 800; font-size: 40px; color: var(--sakura); opacity: .9; line-height: 1; display: block; margin-bottom: 12px; }
+  .step h3 { font-family: var(--display); font-size: 19px; margin-bottom: 6px; }
+  .step p { color: var(--muted); font-size: 15px; }
+  @media (max-width: 860px) { .steps { grid-template-columns: 1fr; } }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; margin-top: 44px; }
+  .card { background: linear-gradient(180deg, var(--surface), var(--deep)); border: 1px solid var(--border); border-radius: 14px; padding: 24px; transition: border-color .15s, transform .15s; }
+  .card:hover { border-color: rgba(96,165,250,.5); transform: translateY(-2px); }
+  .card .ico { font-size: 26px; margin-bottom: 12px; display: block; }
+  .card h3 { font-family: var(--display); font-size: 18px; margin-bottom: 6px; }
+  .card p { color: var(--muted); font-size: 14.5px; }
+
+  .row { display: grid; grid-template-columns: 1fr 1.25fr; gap: 48px; align-items: center; padding: 34px 0; }
+  .row.flip { grid-template-columns: 1.25fr 1fr; } .row.flip .copy { order: 2; }
+  .row .copy h3 { font-family: var(--display); font-size: clamp(24px, 3vw, 32px); line-height: 1.15; margin-bottom: 12px; }
+  .row .copy p { color: var(--muted); margin-bottom: 10px; }
+  .row ul { list-style: none; margin-top: 12px; }
+  .row li { color: var(--text); font-size: 15px; padding-left: 26px; position: relative; margin-bottom: 8px; }
+  .row li::before { content: "✓"; position: absolute; left: 0; color: var(--green); font-weight: 700; }
+  @media (max-width: 860px) { .row, .row.flip { grid-template-columns: 1fr; gap: 22px; } .row.flip .copy { order: 0; } }
+
+  .privacy { background: var(--deep); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+  .pillars { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 40px; }
+  .pillar { border-left: 2px solid var(--sakura); padding: 4px 0 4px 18px; }
+  .pillar b { display: block; font-family: var(--display); font-size: 17px; margin-bottom: 4px; }
+  .pillar span { color: var(--muted); font-size: 14.5px; }
+
+  .demo-cta { text-align: center; background: radial-gradient(60% 120% at 50% 0%, rgba(59,130,246,.18), transparent 70%); }
+  .tryit { margin: 28px auto 0; display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; max-width: 760px; }
+  .tryit span { font-family: var(--mono); font-size: 12.5px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 999px; padding: 6px 14px; }
+
+  details { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px; margin-bottom: 10px; }
+  details[open] { border-color: rgba(96,165,250,.45); }
+  summary { cursor: pointer; font-weight: 600; font-size: 16px; list-style: none; display: flex; justify-content: space-between; gap: 12px; }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "+"; color: var(--accent-2); font-size: 20px; line-height: 1; }
+  details[open] summary::after { content: "–"; }
+  details p { color: var(--muted); margin-top: 10px; font-size: 15px; }
+  .faq { max-width: 780px; margin: 40px auto 0; }
+
+  footer { border-top: 1px solid var(--border); padding: 36px 0 52px; color: var(--dim); font-size: 13.5px; }
+  footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; align-items: center; }
+  footer .grow { flex: 1; min-width: 220px; }
+  footer a { color: var(--muted); }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<nav class="top" aria-label="Main">
+  <div class="wrap">
+    <a class="brand" href="#top"><img src="img/icon.png" alt="" width="30" height="30">Hisho <small>秘書</small></a>
+    <div class="links">
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="#privacy">Privacy</a>
+      <a href="#faq">FAQ</a>
+      <a class="btn btn-primary" data-link="demo" href="#demo">Try the demo</a>
+    </div>
+  </div>
+</nav>
+
+<main id="main">
+<header class="hero" id="top">
+  <div class="wrap">
+    <span class="kicker">秘書 · hisho · “secretary”</span>
+    <h1>Your AI secretary<br>for <em>WhatsApp</em></h1>
+    <p class="lede">Hisho answers your customers, books and reschedules appointments against your real hours, and only bothers you when a human is genuinely needed.</p>
+    <div class="cta-row">
+      <a class="btn btn-primary" data-link="demo" href="#demo">Try the live demo →</a>
+      <a class="btn btn-ghost" data-link="download" href="#download">⬇ Download for desktop</a>
+    </div>
+    <p class="fine">No sign-up for the demo · sample salon data · resets when you leave</p>
+
+    <div class="shots">
+      <div class="frame"><div class="bar" aria-hidden="true"><i></i><i></i><i></i></div>
+        <img src="img/bentos.webp" width="1440" height="540" alt="Hisho's Bentos page: small metric widgets showing today's bookings, no-show rate, revenue, top services and busiest weekdays">
+      </div>
+      <div class="frame float"><img src="img/chat.webp" width="1440" height="900" loading="lazy" alt="A WhatsApp-style test chat where the customer taps a time slot from a list"></div>
+    </div>
+  </div>
+</header>
+
+<section id="how">
+  <div class="wrap center">
+    <div class="eyebrow">How it works</div>
+    <h2>Set it up once. Then it just handles the inbox.</h2>
+    <p class="sub">Hisho sits between your customers on WhatsApp and the calendar you already run. You stay in charge of what it knows and what it's allowed to do.</p>
+    <div class="steps" style="text-align:left">
+      <div class="step"><h3>Connect</h3><p>Link your WhatsApp Business number and pick an AI model — a local one on your own machine (via LM Studio), or OpenAI, Anthropic, Gemini or NVIDIA.</p></div>
+      <div class="step"><h3>Teach it your business</h3><p>Add your services, opening hours, holidays and a few facts. Tell it house rules in plain language, like “always ask for a name before booking”.</p></div>
+      <div class="step"><h3>Let it work</h3><p>Hisho books, moves and cancels appointments, sends reminders, and hands you the conversations it can't or shouldn't handle.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="features" style="padding-top:20px">
+  <div class="wrap center">
+    <div class="eyebrow">What it does</div>
+    <h2>A secretary that can actually do the work</h2>
+    <p class="sub">Not a chatbot that makes things up. Hisho uses real tools against your real calendar, and says so when it doesn't know.</p>
+    <div class="grid" style="text-align:left">
+      <div class="card"><span class="ico">📅</span><h3>Books for real</h3><p>Checks your opening hours, holidays, service lengths and buffers, so it can't offer a slot you don't have or double-book you.</p></div>
+      <div class="card"><span class="ico">👆</span><h3>Tap-to-reply</h3><p>Customers pick a time from a WhatsApp list instead of typing. Reminders carry Confirm, Reschedule and Cancel buttons.</p></div>
+      <div class="card"><span class="ico">🔔</span><h3>Fewer no-shows</h3><p>Automatic reminders the day before and an hour before, with one-tap confirm or cancel, and you're told about cancellations.</p></div>
+      <div class="card"><span class="ico">🙋</span><h3>Needs-you inbox</h3><p>Upset customer? Question it can't answer? It lands in one inbox with the reason and the chat, and stays until you've handled it.</p></div>
+      <div class="card"><span class="ico">🍱</span><h3>Bentos</h3><p>Little metric widgets for what matters to you. Ask for “cancellations by weekday” in plain words and the AI builds the widget.</p></div>
+      <div class="card"><span class="ico">🧠</span><h3>Learns what's missing</h3><p>Questions it couldn't answer are grouped and ranked. If you already replied to a customer, one click turns your answer into a knowledge-base entry.</p></div>
+      <div class="card"><span class="ico">☀️</span><h3>Morning digest</h3><p>Each morning on WhatsApp: today's bookings, who needs you, and a recap of yesterday, so you can see the day in ten seconds.</p></div>
+      <div class="card"><span class="ico">🗓️</span><h3>Hours &amp; holidays</h3><p>Split shifts, closures and special hours. Tell it “we're closed Dec 24–26” and it warns you about bookings that now clash.</p></div>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:10px">
+  <div class="wrap">
+    <div class="row">
+      <div class="copy">
+        <div class="eyebrow">Needs you</div>
+        <h3>Only the conversations that need a human</h3>
+        <p>Hisho handles the routine and escalates the rest. Every escalation is saved, with why it happened and the recent messages, so nothing slips past a notification.</p>
+        <ul><li>Reply right from the inbox, over WhatsApp</li><li>Complaints and missing-knowledge questions are kept separate</li><li>A badge counts what's still waiting</li></ul>
+      </div>
+      <div class="frame"><img src="img/inbox.webp" width="1440" height="900" loading="lazy" alt="The Needs you inbox with two open conversations, their reasons and a reply box"></div>
+    </div>
+    <div class="row flip">
+      <div class="copy">
+        <div class="eyebrow">Knowledge gaps</div>
+        <h3>It tells you what it didn't know</h3>
+        <p>Customers keep asking about bridal packages or parking? Those questions are merged, counted and ranked, so you fix the biggest gaps first.</p>
+        <ul><li>“Asked 3× by 3 customers” instead of three separate items</li><li>Your own replies become draft answers in one click</li><li>Ask Boss Chat: “what couldn't you answer this week?”</li></ul>
+      </div>
+      <div class="frame"><img src="img/gaps.webp" width="1440" height="900" loading="lazy" alt="Knowledge gaps list with ask counts and a suggestion to turn the owner's earlier reply into a knowledge-base entry"></div>
+    </div>
+    <div class="row">
+      <div class="copy">
+        <div class="eyebrow">Hours &amp; holidays</div>
+        <h3>It knows when you're open</h3>
+        <p>Set weekly hours, lunch breaks, closures and how long each service takes. Hisho only offers and books times that actually work, and tells customers when you reopen.</p>
+        <ul><li>Per-service durations and buffer time</li><li>Warns you about existing bookings inside a new closure</li><li>Optional out-of-hours auto-reply</li></ul>
+      </div>
+      <div class="frame"><img src="img/hours.webp" width="1440" height="900" loading="lazy" alt="Settings for weekly hours, holidays, service durations and out-of-hours messages"></div>
+    </div>
+    <div class="row flip">
+      <div class="copy">
+        <div class="eyebrow">Calendar</div>
+        <h3>Everything it books, in one calendar</h3>
+        <p>Bookings made by the AI and bookings you add yourself sit side by side, with pending, cancelled and no-show states, so your day is always in one place.</p>
+      </div>
+      <div class="frame"><img src="img/calendar.webp" width="1440" height="900" loading="lazy" alt="Month calendar full of appointments"></div>
+    </div>
+  </div>
+</section>
+
+<section class="privacy" id="privacy">
+  <div class="wrap">
+    <div class="eyebrow">Your data, your machine</div>
+    <h2>Built to run on your own computer</h2>
+    <p class="sub">Hisho is a desktop app, not a service that holds your customers' details. You decide what leaves your machine.</p>
+    <div class="pillars">
+      <div class="pillar"><b>One file</b><span>All settings and data live in a single file you can back up or move.</span></div>
+      <div class="pillar"><b>Works offline</b><span>Pair it with a local model and the built-in Test Customer, and nothing leaves your computer.</span></div>
+      <div class="pillar"><b>Your choice of AI</b><span>Local via LM Studio, or OpenAI, Anthropic, Gemini or NVIDIA. Switch any time.</span></div>
+      <div class="pillar"><b>You set the rules</b><span>It only uses tools you've given it, and hands over to you when it's unsure.</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="demo-cta" id="demo">
+  <div class="wrap">
+    <div class="eyebrow">Live demo</div>
+    <h2 style="margin-left:auto;margin-right:auto">Run a salon for five minutes</h2>
+    <p class="sub" style="margin:0 auto 26px">Chat as a customer, book a time from the tap-to-reply list, then switch to the owner's side and see the escalation arrive in your inbox. Everything is sample data, private to you, and resets when you leave.</p>
+    <a class="btn btn-primary" data-link="demo" href="#demo" style="font-size:17px;padding:14px 28px">Open the live demo →</a>
+    <div class="tryit" aria-label="Things to try in the demo">
+      <span>“I'd like to book a haircut”</span><span>“Do you sell gift cards?”</span><span>“I was charged twice”</span><span>“Track my cancellations”</span><span>“We're closed Dec 24 to 26”</span>
+    </div>
+    <p class="fine">In the demo the assistant is scripted so it's free and predictable. Your own Hisho uses the AI model you choose.</p>
+  </div>
+</section>
+
+<section id="faq" style="padding-top:40px">
+  <div class="wrap center">
+    <div class="eyebrow">Questions</div>
+    <h2>Straight answers</h2>
+    <div class="faq" style="text-align:left">
+      <details><summary>What do I need to use it?</summary><p>A computer to run Hisho, an AI model (a local one costs nothing per message, or a cloud provider you pay directly), and, to go live, a WhatsApp Business account through Meta's Cloud API. Without WhatsApp you can still run everything with the built-in Test Customer.</p></details>
+      <details><summary>Is it a hosted service?</summary><p>Not today. Hisho runs on your own machine and this site's demo is a sandbox with sample data. A hosted option isn't available yet.</p></details>
+      <details><summary>What does it cost?</summary><p>WhatsApp Business messaging and any cloud AI provider bill you separately, according to their own pricing. A local model has no per-message cost. See the download page for Hisho itself.</p></details>
+      <details><summary>Can it make things up?</summary><p>It books and moves appointments through tools that check your real calendar, and invalid times are rejected. For questions outside your knowledge base it's told to escalate to you instead of guessing, and those questions are collected so you can fill the gaps. As with any AI, review it with the Test Customer before going live.</p></details>
+      <details><summary>Does it work in other languages?</summary><p>Yes. You can set a preferred language and let it reply in the customer's language, depending on the AI model you choose.</p></details>
+      <details><summary>WhatsApp has a 24-hour rule. Does that matter?</summary><p>Meta only lets a business send free-form messages within 24 hours of a customer's last message. Replies to customers fit that naturally. Messages to you, like the morning digest, work if you've messaged the business number that day.</p></details>
+      <details><summary>Is the desktop app signed?</summary><p>Not yet. On first launch macOS or Windows may show a warning you need to approve. The download page has the exact steps.</p></details>
+      <details><summary>What does “Hisho” mean?</summary><p>秘書 (hisho) is the Japanese word for “secretary”.</p></details>
+    </div>
+  </div>
+</section>
+
+<section id="download" style="padding-top:20px">
+  <div class="wrap center">
+    <h2 style="margin-left:auto;margin-right:auto">Ready to hand over the inbox?</h2>
+    <p class="sub" style="margin:0 auto 26px">Try the demo first, or download the desktop app for Windows, macOS or Linux.</p>
+    <div class="cta-row">
+      <a class="btn btn-primary" data-link="demo" href="#demo">Try the live demo →</a>
+      <a class="btn btn-ghost" data-link="download" href="#download">⬇ Download</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="grow"><b style="color:var(--text)">Hisho 秘書</b> — your AI secretary for WhatsApp.<br>Demo data is fictional. WhatsApp is a trademark of its owner; Hisho is not affiliated with or endorsed by Meta.</div>
+    <a data-link="demo" href="#demo">Live demo</a>
+    <a data-link="download" href="#download">Download</a>
+    <a data-link="source" href="#">GitHub</a>
+  </div>
+</footer>
+
+<script>
+  // One place to point the page at the real addresses.
+  var SITE = {
+    demoUrl: "https://demo.hisho.ai",
+    downloadUrl: "https://github.com/Sh0tybumbati/secretary/releases/latest",
+    sourceUrl: "https://github.com/Sh0tybumbati/secretary"
+  };
+  var map = { demo: SITE.demoUrl, download: SITE.downloadUrl, source: SITE.sourceUrl };
+  document.querySelectorAll("[data-link]").forEach(function (a) {
+    var url = map[a.getAttribute("data-link")];
+    if (url) { a.href = url; if (!/^#/.test(url)) { a.target = "_blank"; a.rel = "noopener"; } }
+  });
+</script>
+</body>
+</html>

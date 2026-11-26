@@ -6,6 +6,7 @@
 // swapped without changing index.js.
 const path = require("path");
 const fs = require("fs");
+const ctx = require("./context");
 
 const DATA_PATH = process.env.SECRETARY_DATA || path.join(process.cwd(), "secretary.json");
 
@@ -17,6 +18,7 @@ try {
 } catch (_) {}
 
 function flush() {
+  if (process.env.DEMO_MODE === "true") return; // the demo never writes to disk
   try { fs.writeFileSync(DATA_PATH, JSON.stringify(store, null, 2)); } catch (_) {}
 }
 
@@ -24,8 +26,13 @@ function getSetting(key) { return store.settings[key]; }
 function setSetting(key, value) { store.settings[key] = String(value); flush(); }
 function allSettings() { return { ...store.settings }; }
 
-function getKV(key) { return store.kv[key]; }
-function setKV(key, value) { store.kv[key] = value; flush(); }
+// Inside a demo sandbox, kv lives on the visitor's sandbox object.
+function getKV(key) { const sb = ctx.current(); return sb ? sb.kv[key] : store.kv[key]; }
+function setKV(key, value) {
+  const sb = ctx.current();
+  if (sb) { sb.kv[key] = value; return; }
+  store.kv[key] = value; flush();
+}
 
 function isEmpty() {
   return Object.keys(store.settings).length === 0 && Object.keys(store.kv).length === 0;

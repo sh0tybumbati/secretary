@@ -1,0 +1,36 @@
+# Fly.io config for the public demo.  Deploy:  fly launch --no-deploy --copy-config && fly deploy
+# IMPORTANT: demo sandboxes live in memory, so run exactly ONE machine (cookie → sandbox affinity).
+app = "hisho-demo"
+primary_region = "sin"
+
+[build]
+
+[env]
+  DEMO_MODE = "true"
+  DEMO_LLM = "scripted"        # "real" uses your configured AI provider and costs money — see docs/DEPLOY.md
+  DEMO_TTL_MIN = "60"
+  DEMO_MAX_SANDBOXES = "200"
+  DEMO_CTA_URL = "https://hisho.ai"
+  PORT = "8080"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"   # keep the sandboxes alive; a stopped machine forgets every visitor's session
+  auto_start_machines = true
+  min_machines_running = 1
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 100
+    hard_limit = 200
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    method = "GET"
+    path = "/health"
+    timeout = "3s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
