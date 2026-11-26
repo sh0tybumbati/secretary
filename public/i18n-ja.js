@@ -147,6 +147,7 @@
     ["Show the setup checklist", "セットアップのチェックリストを表示"], ["Start the guided tour", "ガイドツアーを開始"], ["Switch theme (auto / light / dark)", "テーマを切り替え(自動 / ライト / ダーク)"], ["Switch language (English / 日本語)", "言語を切り替え(English / 日本語)"], ["Reset the demo", "デモをリセット"],
     ["Search customers, bookings, pages — or type an action…", "顧客・予約・ページを検索 — または操作を入力…"], ["Nothing matches", "一致するものがありません"], ["move", "移動"], ["open", "開く"], ["close", "閉じる"], ["esc", "esc"],
     ["Reset demo", "デモをリセット"], ["Download", "ダウンロード"], ["your changes are private to you", "変更内容は他の人には見えません"], ["sample business", "サンプルのビジネス"],
+    ["CSV", "CSV"], ["You already answered this", "すでに回答済みです"],
     ["Tutorial", "チュートリアル"], ["Tooltips", "ヒント"], ["Help off", "ヘルプ オフ"],
   ];
 
@@ -163,6 +164,8 @@
     [/^handled (\d+)([mhd]) ago$/, (_, n, u) => `${n}${unit[u]}前に対応済み`],
     [/^asked (\d+)× · (\d+) customers$/, (_, n, c) => `${n}回 · ${c}人が質問`],
     [/^asked (\d+)×$/, (_, n) => `${n}回質問されました`],
+    [/^\+(\d+) more$/, (_, n) => `ほか${n}件`],
+    [/^Recent messages \((\d+)\)$/, (_, n) => `最近のメッセージ(${n})`],
     [/^(\d+) min$/, (_, n) => `${n}分`],
     [/^· (\d+) messages$/, (_, n) => `· メッセージ${n}件`],
     [/^Reply to (.+) on WhatsApp…$/, (_, who) => `${who} に WhatsApp で返信…`],

@@ -62,3 +62,10 @@ test("Japanese dictionary: no duplicate or empty entries; core navigation is cov
   for (const w of ["Inbox", "Settings", "Calendar", "Knowledge Base", "Bentos", "Save", "Cancel"]) assert.ok(T.has(w), w);
   assert.equal(T.translate("3 waiting for you"), "3件が対応待ち");
 });
+
+test("Japanese: calendar overflow and KB hint wording", () => {
+  const T = createTranslator(require("../public/i18n-ja"));
+  assert.equal(T.translate("+2 more"), "ほか2件");
+  assert.equal(T.translate("Recent messages (5)"), "最近のメッセージ(5)");
+  assert.equal(T.translate("💡 You already answered this:"), "💡 すでに回答済みです:");
+});
