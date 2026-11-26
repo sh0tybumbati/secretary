@@ -3809,6 +3809,8 @@ matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { i
 
 // ── Language (English / 日本語) ───────────────────────────────────────────────
 const i18nDom = HishoI18n.createDom(HishoI18n.createTranslator(HishoI18nJa), document);
+// Dates follow the chosen UI language (Japanese gets 11月26日(木) style); English keeps the browser default.
+function UI_LOC(x) { return document.documentElement.lang === 'ja' ? 'ja-JP' : (x || undefined); }
 function langPref() { try { return localStorage.getItem('hisho-lang') || 'auto'; } catch (_) { return 'auto'; } }
 function resolveLang(pref) { return pref === 'ja' || (pref === 'auto' && /^ja/i.test(navigator.language || '')) ? 'ja' : 'en'; }
 function applyLang(pref) {
@@ -3837,7 +3839,7 @@ async function loadBackups() {
       : (d.auto ? 'No backups yet — the first one is made shortly after startup.' : 'Automatic backups are off.');
     list.innerHTML = d.backups.slice(0, 8).map(b => `<div class="bk-row">
         <span class="bk-kind ${b.kind}">${KIND_LABEL[b.kind] || b.kind}</span>
-        <span class="when">${new Date(b.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}<small>${fmtBytes(b.size)}</small></span>
+        <span class="when">${new Date(b.createdAt).toLocaleString(UI_LOC(), { dateStyle: 'medium', timeStyle: 'short' })}<small>${fmtBytes(b.size)}</small></span>
         <a href="/admin/backups/${encodeURIComponent(b.name)}" download title="Download this backup">⬇</a>
         <button onclick="startRestore({ file: '${b.name}' }, '${KIND_LABEL[b.kind] || ''} backup from ${escAttr(new Date(b.createdAt).toLocaleString())}')">Restore</button>
         <button class="x" title="Delete this backup" onclick="deleteBackup('${b.name}')">✕</button></div>`).join('')
@@ -4025,7 +4027,7 @@ function calPhoneDefault() {
 
 
 // ── Approval requests (the AI asking before it cancels / moves a booking) ───
-const niceWhen = (d, t) => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + t;
+const niceWhen = (d, t) => new Date(d + 'T00:00:00').toLocaleDateString(UI_LOC(), { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + t;
 
 function approvalCard(e) {
   const a = e.approval, who = escHtml(e.name || e.phone), f = a.from || {};
@@ -4146,7 +4148,7 @@ function renderPreviewOptions(msg) {
 }
 function slotTapText(it) {
   const [, date, time, svc] = it.id.split('|');
-  const d = new Date(date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  const d = new Date(date + 'T00:00:00').toLocaleDateString(UI_LOC(), { weekday: 'short', month: 'short', day: 'numeric' });
   return `I'd like the ${it.title} slot on ${d} (${date} ${time})${svc ? ' for a ' + svc : ''}.`;
 }
 
@@ -4496,7 +4498,7 @@ async function loadCustomerDetail(phone) {
       timeline.innerHTML = '<div style="color:var(--text-muted);font-family:var(--mono);font-size:12px;padding:4px 0">No chat history yet — real WhatsApp messages will appear here</div>';
     } else {
       timeline.innerHTML = data.chatHistory.map(m => {
-        const ts = new Date(m.ts).toLocaleString([], { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' });
+        const ts = new Date(m.ts).toLocaleString(UI_LOC(), { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' });
         return `<div class="timeline-msg ${m.role}">
           <div class="timeline-bubble">${escHtml(m.content)}</div>
           <div class="timeline-ts">${ts}</div>
@@ -4752,7 +4754,7 @@ async function confirmMove(id, date, time) {
   } catch (e) { return toast('Could not move: ' + e.message, true); }
   if (c.unchanged) return;
   const a = c.appointment, esc2 = escHtml;
-  const nice = (d, t) => new Date(d + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + t;
+  const nice = (d, t) => new Date(d + 'T00:00:00').toLocaleDateString(UI_LOC(), { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' + t;
   const ov = document.createElement('div');
   ov.className = 'move-overlay';
   ov.innerHTML = `<div class="move-modal" role="dialog" aria-modal="true" aria-label="Move appointment">
@@ -4824,16 +4826,16 @@ function renderCalendar() {
   // Update title
   const titleEl = document.getElementById('cal-title');
   if (calView === 'month') {
-    titleEl.textContent = calDate.toLocaleDateString('default', { month: 'long', year: 'numeric' });
+    titleEl.textContent = calDate.toLocaleDateString(UI_LOC(), { month: 'long', year: 'numeric' });
   } else if (calView === 'week') {
     const start = new Date(calDate);
     start.setDate(calDate.getDate() - calDate.getDay());
     const end = new Date(start);
     end.setDate(start.getDate() + 6);
-    titleEl.textContent = start.toLocaleDateString('default', { month: 'short', day: 'numeric' }) +
-      ' – ' + end.toLocaleDateString('default', { month: 'short', day: 'numeric', year: 'numeric' });
+    titleEl.textContent = start.toLocaleDateString(UI_LOC(), { month: 'short', day: 'numeric' }) +
+      ' – ' + end.toLocaleDateString(UI_LOC(), { month: 'short', day: 'numeric', year: 'numeric' });
   } else {
-    titleEl.textContent = calDate.toLocaleDateString('default', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+    titleEl.textContent = calDate.toLocaleDateString(UI_LOC(), { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
   }
   if (calView === 'month') renderMonth(body);
   else renderWeekDay(body);
@@ -4955,7 +4957,7 @@ function renderWeekDay(body) {
     const ds = toDateStr(d);
     const head = document.createElement('div');
     head.className = 'cal-week-col-head' + (ds === today ? ' today' : '');
-    head.innerHTML = '<span class="dow">' + d.toLocaleDateString('default', { weekday: 'short' }).toUpperCase() + '</span>' +
+    head.innerHTML = '<span class="dow">' + d.toLocaleDateString(UI_LOC(), { weekday: 'short' }).toUpperCase() + '</span>' +
       '<span class="dnum">' + d.getDate() + '</span>';
     header.appendChild(head);
   });
