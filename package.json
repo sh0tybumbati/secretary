@@ -1,6 +1,7 @@
 {
   "name": "secretary",
   "version": "1.0.0",
+  "license": "UNLICENSED",
   "main": "index.js",
   "bin": "index.js",
   "scripts": {

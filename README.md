@@ -305,3 +305,7 @@ Edit the `SYSTEM_PROMPT` in `index.js` to match the business:
 ## Language
 
 The admin UI is available in English and 日本語. Pick one in Settings → Appearance → Language (or press Ctrl K and type "language"); *Auto* follows the browser. Phrases live in `public/i18n-ja.js` as `[english, 日本語]` pairs — add a pair to translate more, and add another dictionary file to support another language. The Japanese was machine-written and should be reviewed by a native speaker.
+
+## License
+
+Copyright (c) 2026 sh0tybumbati. All rights reserved. The source is public for viewing only; see [LICENSE](LICENSE).

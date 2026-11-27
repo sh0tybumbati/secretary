@@ -22,3 +22,6 @@ customer-notes.json
 # Single-file store + migration backups (contain settings/data and secrets)
 secretary.json
 *.bak
+
+# Auto-backups (contain settings and data)
+backups/
