@@ -58,6 +58,10 @@ You can also just tell Boss Chat: "we're closed Dec 24–26", "Saturdays are 10 
 - **`site/`** is the marketing page for hisho.ai — static HTML, no build step (preview it with any static server).
 - **`DEMO_MODE=true`** runs a public demo: each visitor gets an isolated sandbox of a fictional salon with a scripted assistant,
   read-only settings, WhatsApp disabled, and nothing saved. Try it locally: `DEMO_MODE=true node index.js`.
+- **`web-demo/`** builds a **server-less version of that demo for GitHub Pages**: `node web-demo/build.mjs` bundles the real server
+  code (in `DEMO_MODE`) for the browser into `site/demo/`, with small stand-ins for Express and Node built-ins, and the admin UI talks
+  to it in-page instead of over HTTP. The Pages workflow runs this build on every deploy; the live demo is at `/demo/` on the Pages site.
+  Everything lives in the visitor's tab, so reloading the page starts over.
 - **`ADMIN_PASSWORD`** protects the dashboard if you host a real instance online.
 - A `Dockerfile`, `fly.toml` and a step-by-step guide are in **[docs/DEPLOY.md](docs/DEPLOY.md)**.
 

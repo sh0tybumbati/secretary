@@ -1,10 +1,20 @@
-# Publishes the landing page in /site to GitHub Pages whenever it changes on main or master.
-# One-time setup: repo Settings → Pages → Source: "GitHub Actions", then set your custom domain there.
-name: Landing page
+# Publishes the landing page (/site) plus the in-browser live demo (/site/demo, built from the
+# real server code by web-demo/build.mjs) to GitHub Pages whenever the app or the page changes.
+# One-time setup: repo Settings → Pages → Source: "GitHub Actions" (optionally set a custom domain).
+name: Landing page and demo
 on:
   push:
     branches: [main, master]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths:
+      - "site/**"
+      - "web-demo/**"
+      - "demo/**"
+      - "public/**"
+      - "llm/**"
+      - "*.js"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,6 +31,13 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - run: npm ci
+      - name: Build the in-browser demo into site/demo
+        run: node web-demo/build.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

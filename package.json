@@ -24,11 +24,21 @@
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",
-    "@yao-pkg/pkg": "^5.11.0"
+    "@yao-pkg/pkg": "^5.11.0",
+    "buffer": "^6.0.3",
+    "esbuild": "^0.28.2"
   },
   "pkg": {
-    "assets": ["public/**/*", "public/icon.png", "version.json"],
-    "targets": ["node18-win-x64", "node18-linux-x64", "node18-macos-x64"],
+    "assets": [
+      "public/**/*",
+      "public/icon.png",
+      "version.json"
+    ],
+    "targets": [
+      "node18-win-x64",
+      "node18-linux-x64",
+      "node18-macos-x64"
+    ],
     "outputPath": "dist"
   }
 }
