@@ -4,7 +4,7 @@ name: Landing page
 on:
   push:
     branches: [main, master]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", "public/**", "demo/**", "scripts/build-static-demo.js", ".github/workflows/pages.yml"]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,6 +21,12 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --omit=dev
+      - name: Build the static demo (site/demo)
+        run: node scripts/build-static-demo.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

@@ -1,4 +1,5 @@
 node_modules/
+site/demo/
 dist/
 .env
 src-tauri/target/

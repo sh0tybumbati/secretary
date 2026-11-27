@@ -30,6 +30,15 @@ Nothing here can be deployed for you from the repo alone — you need the domain
 ### Cloudflare Pages / Netlify
 Connect the repo, **build command: none**, **output directory: `site`**, add `hisho.ai` as the custom domain.
 
+## 1b. Static demo on GitHub Pages (no server, free)
+
+`hisho.ai/demo/` is a server-less copy of the demo, built in CI from the real app:
+`scripts/build-static-demo.js` boots the demo server, snapshots everything the admin UI shows and records the scripted assistant's
+replies to the suggested messages, then writes `site/demo/` (git-ignored; the workflow rebuilds it on every deploy).
+In the page, `public/static-shim.js` answers those reads from the snapshot. What works: browsing every page, the suggested chat
+prompts, the language switch. What doesn't: free-form chat and saving anything (it says "static preview — changes aren't saved").
+For the full interactive demo use section 2. Try it locally: `node scripts/build-static-demo.js && npx serve site`.
+
 ## 2. Live demo (demo.hisho.ai)
 
 The demo is the normal app started with `DEMO_MODE=true`:
