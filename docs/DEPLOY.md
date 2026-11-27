@@ -19,7 +19,7 @@ Nothing here can be deployed for you from the repo alone — you need the domain
 ## 1. Landing page (hisho.ai)
 
 ### GitHub Pages (free, already wired)
-1. Merge to `main`. `.github/workflows/pages.yml` publishes `site/` whenever it changes.
+1. Merge to `main` (or `master`). `.github/workflows/pages.yml` publishes `site/` whenever it changes.
 2. Repo **Settings → Pages → Source: GitHub Actions**.
 3. Same page → **Custom domain**: `hisho.ai`, tick *Enforce HTTPS*.
 4. At your registrar, point the domain at GitHub Pages:

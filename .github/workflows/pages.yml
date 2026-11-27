@@ -1,9 +1,9 @@
-# Publishes the landing page in /site to GitHub Pages whenever it changes on main.
+# Publishes the landing page in /site to GitHub Pages whenever it changes on main or master.
 # One-time setup: repo Settings → Pages → Source: "GitHub Actions", then set your custom domain there.
 name: Landing page
 on:
   push:
-    branches: [main]
+    branches: [main, master]
     paths: ["site/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 permissions:
