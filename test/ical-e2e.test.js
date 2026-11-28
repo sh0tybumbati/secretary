@@ -16,7 +16,7 @@ async function start(env) {
   const port = await free();
   const proc = spawn(process.execPath, [path.join(__dirname, "..", "index.js")], {
     cwd: path.join(__dirname, ".."),
-    env: { ...process.env, DEMO_MODE: "false", PORT: String(port), SECRETARY_DATA: path.join(dir, "secretary.json"), BACKUP_AUTO: "false", BUSY_STARTUP_DELAY_MS: "999999", ...env },
+    env: { ...process.env, DEMO_MODE: "false", PORT: String(port), SECRETARY_DATA: path.join(dir, "secretary.json"), BACKUP_AUTO: "false", HISHO_NO_BROWSER: "1", BUSY_STARTUP_DELAY_MS: "999999", ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
   proc.stdout.on("data", (d) => out.push(String(d))); proc.stderr.on("data", (d) => out.push(String(d))); procs.push(proc);

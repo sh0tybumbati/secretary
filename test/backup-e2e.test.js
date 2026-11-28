@@ -22,7 +22,7 @@ before(async () => {
   const port = await free(); base = `http://127.0.0.1:${port}`;
   proc = spawn(process.execPath, [path.join(__dirname, "..", "index.js")], {
     cwd: path.join(__dirname, ".."),
-    env: { ...process.env, DEMO_MODE: "false", PORT: String(port), SECRETARY_DATA: path.join(dir, "secretary.json"), BACKUP_STARTUP_DELAY_MS: "300" },
+    env: { ...process.env, DEMO_MODE: "false", PORT: String(port), SECRETARY_DATA: path.join(dir, "secretary.json"), BACKUP_STARTUP_DELAY_MS: "300", HISHO_NO_BROWSER: "1" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   proc.stdout.on("data", (d) => out.push(String(d))); proc.stderr.on("data", (d) => out.push(String(d)));

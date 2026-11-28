@@ -62,6 +62,9 @@ You can also just tell Boss Chat: "we're closed Dec 24–26", "Saturdays are 10 
   code (in `DEMO_MODE`) for the browser into `site/demo/`, with small stand-ins for Express and Node built-ins, and the admin UI talks
   to it in-page instead of over HTTP. The Pages workflow runs this build on every deploy; the live demo is at `/demo/` on the Pages site.
   Everything lives in the visitor's tab, so reloading the page starts over.
+  Visitors can also switch on **real AI in the browser** (the "Real AI" button): Llama 3.1 8B or Llama 3.2 3B is downloaded once and runs
+  on their own GPU through WebGPU, so nothing leaves the device and there is no API bill. The model choice and the prompt tuning behind it
+  are in `web-demo/bench/RESULTS.md`.
 - **`ADMIN_PASSWORD`** protects the dashboard if you host a real instance online.
 - A `Dockerfile`, `fly.toml` and a step-by-step guide are in **[docs/DEPLOY.md](docs/DEPLOY.md)**.
 

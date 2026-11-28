@@ -2210,7 +2210,7 @@
             </div>
             <div class="field" id="llm-key-field" style="display:none">
               <label>API Key</label>
-              <input type="password" id="s-LLM_API_KEY" placeholder="Paste your API key" data-help="Your secret key for the chosen cloud AI provider. Not needed for a local model. Kept private and never shared.">
+              <input type="password" id="s-LLM_API_KEY" placeholder="Paste your API key" onchange="loadModels()" data-help="Your secret key for the chosen cloud AI provider. Not needed for a local model. Kept private and never shared.">
             </div>
             <div>
               <label style="display:block;font-size:12px;font-weight:600;color:var(--text-dim);margin-bottom:6px;letter-spacing:0.2px">Model</label>
@@ -2951,6 +2951,10 @@ const NVIDIA_MODELS = [
   'microsoft/phi-4-mini-instruct',
 ];
 
+// Shown in the model box until the live list has loaded (or when it can't be).
+const MODEL_HINT = { anthropic: 'e.g. claude-haiku-4-5-20251001', openai: 'e.g. gpt-4o-mini', groq: 'e.g. llama-3.3-70b-versatile', gemini: 'e.g. gemini-2.0-flash', nvidia: 'e.g. meta/llama-3.3-70b-instruct', local: 'model-name' };
+const MODEL_PLACEHOLDER = ['', 'local-model'];
+
 function onProviderChange() {
   const p = document.getElementById('s-LLM_PROVIDER').value;
   const isLocal = p === 'local';
@@ -2958,7 +2962,8 @@ function onProviderChange() {
   const txt = document.getElementById('s-LM_MODEL-text');
   document.getElementById('llm-url-field').style.display = isLocal ? '' : 'none';
   document.getElementById('llm-key-field').style.display = isLocal ? 'none' : '';
-  document.getElementById('refresh-models-btn').style.display = (isLocal || p === 'nvidia') ? '' : 'none';
+  document.getElementById('refresh-models-btn').style.display = '';
+  txt.placeholder = MODEL_HINT[p] || 'model-name';
 
   if (p === 'nvidia') {
     const cur = txt.value || currentModel || '';
@@ -2972,6 +2977,10 @@ function onProviderChange() {
     sel.style.display = 'none';
     txt.style.display = '';
   }
+  // The stored "local-model" placeholder means nothing to a cloud service: show the example name instead.
+  if (!isLocal && MODEL_PLACEHOLDER.includes(txt.value)) txt.value = '';
+  // Local servers need no key, and a cloud key may already be saved or pasted: show the real list straight away.
+  loadModels(true);
 }
 
 // Reveal the free-text box when "Custom…" is picked from a curated dropdown.
@@ -2988,11 +2997,11 @@ function onModelSelectChange() {
 
 async function loadModels(auto) {
   const provider = document.getElementById('s-LLM_PROVIDER').value;
-  // Only local + nvidia have a fetchable catalog; other providers use free text.
-  if (provider !== 'local' && provider !== 'nvidia') return;
-  // On auto (tab open) for nvidia, skip the network call if no key is set —
-  // the curated list from onProviderChange() is already shown.
-  if (auto && provider === 'nvidia' && !document.getElementById('s-LLM_API_KEY').value) return;
+  const key = document.getElementById('s-LLM_API_KEY').value.trim();
+  const isLocal = provider === 'local';
+  // Cloud services need a key before they will list anything. When this runs by itself (tab open, provider
+  // switched) stay quiet and leave the box for typing; the Refresh button explains what is missing.
+  if (!isLocal && !key && auto) return;
 
   const btn = document.getElementById('refresh-models-btn');
   const sel = document.getElementById('s-LM_MODEL-select');
@@ -3001,30 +3010,37 @@ async function loadModels(auto) {
   btn.disabled = true;
 
   try {
-    const res = await fetch('/admin/models');
+    const res = await fetch('/admin/models', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider, apiKey: key, url: document.getElementById('s-LM_STUDIO_URL').value })
+    });
     const { models, error, source } = await res.json();
+    if (!models || !models.length) throw new Error(error || 'No models found');
+    // The user may have switched provider while this was loading: drop a stale answer.
+    if (document.getElementById('s-LLM_PROVIDER').value !== provider) { btn.textContent = '↻ Refresh'; btn.disabled = false; return; }
 
-    if (!models.length) throw new Error(error || 'No models found');
-
-    const cur = currentModel || txt.value;
+    const typed = txt.value || currentModel;
+    const placeholder = MODEL_PLACEHOLDER.includes(typed);
+    const cloud = !isLocal;
+    // On a cloud service the stored "local-model" placeholder is meaningless: start on the first real model.
+    const cur = cloud && placeholder ? models[0] : typed;
     const inList = models.includes(cur);
     let opts = models.map(m =>
       `<option value="${escAttr(m)}" ${m === cur ? 'selected' : ''}>${escHtml(m)}</option>`
     ).join('');
-    // For cloud catalogs, keep a Custom… escape hatch for slugs not yet listed.
-    if (source === 'nvidia') {
-      opts += `<option value="__custom__" ${!inList ? 'selected' : ''}>✏️ Custom…</option>`;
-    }
+    // Cloud catalogs keep a Custom… escape hatch for names that are not listed (yet).
+    if (cloud) opts += `<option value="__custom__" ${!inList ? 'selected' : ''}>✏️ Custom…</option>`;
     sel.innerHTML = opts;
 
     sel.style.display = 'block';
-    txt.style.display = (source === 'nvidia' && !inList) ? '' : 'none';
+    txt.style.display = (cloud && !inList) ? '' : 'none';
+    if (cloud && inList) txt.value = cur;
     btn.textContent = '↻ Refresh';
-    btn.title = source === 'nvidia' ? `Live NVIDIA catalog (${models.length} models)`
-      : source === 'running' ? 'Showing currently loaded models'
-      : 'Showing all installed models (none running)';
+    btn.title = isLocal ? (source === 'running' ? 'Showing currently loaded models' : 'Showing all installed models (none running)')
+      : `Live ${provider} catalog (${models.length} models)`;
   } catch(e) {
-    // For nvidia, keep the curated dropdown visible rather than blanking it.
+    // Keep whatever list is already on screen (nvidia's curated one); otherwise go back to typing a name.
     if (provider !== 'nvidia') {
       sel.style.display = 'none';
       txt.style.display = 'block';

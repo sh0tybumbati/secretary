@@ -19,6 +19,7 @@ function makeDeps(overrides = {}) {
     replaceKB: (txt) => { kb = txt; },
     pushPending: (item) => { pending.push(item); },
     getConfig: () => ({ businessHours: "Monday-Saturday, 9AM-6PM", slotMinutes: 30, autoConfirm: true }),
+    now: () => new Date("2026-06-01T09:00:00"),   // the fixed dates below are "in the future" relative to this
     ...overrides,
   };
 }
@@ -252,7 +253,10 @@ test("booking and rescheduling respect closed days, hours and durations", async 
   assert.match((await book("2026-12-07", "11:00", "Color")).error, /fit our hours/); // 90 min overruns noon
   const ok = await book("2026-12-07", "10:00");
   assert.equal(ok.booked, true);
-  assert.equal((await book("2026-12-07", "10:00")).error, "That slot is not available");
+  // someone else asking for a taken slot is refused; the same person asking again just gets their booking back
+  const other = await reg.dispatch("book_appointment", { name: "B", service: "Cut", date: "2026-12-07", time: "10:00" }, { phone: "2", channel: "customer" });
+  assert.equal(other.error, "That slot is not available");
+  assert.equal((await book("2026-12-07", "10:00")).alreadyBooked, true);
   const moved = await reg.dispatch("reschedule_appointment", { id: ok.appointment.id, date: "2026-12-08", time: "10:00" }, ctx);
   assert.match(moved.error, /closed/);
   const av = await reg.dispatch("check_availability", { date: "2026-12-14" }, ctx);
@@ -395,4 +399,150 @@ test("approval mode: cancel and reschedule become requests (nothing changes yet)
   const bare = makeDeps({ getConfig: () => ({ businessHours: "Monday-Saturday, 9AM-6PM", slotMinutes: 30, autoConfirm: true, requireApproval: true }) });
   bare.saveAppointments([{ id: "a", phone: "111", service: "Haircut", date: "2026-12-08", time: "10:00", status: "booked" }]);
   assert.equal((await createToolRegistry(bare).dispatch("cancel_appointment", { id: "a" }, ctx)).cancelled, true);
+});
+
+test("book_appointment and reschedule refuse a time that has already passed", async () => {
+  const deps = makeDeps({ now: () => new Date("2026-06-12T15:00:00") });
+  deps.saveAppointments([{ id: "a", phone: "111", service: "Haircut", date: "2026-06-15", time: "10:00", status: "booked" }]);
+  const reg = createToolRegistry(deps);
+  const past = await reg.dispatch("book_appointment", { name: "X", service: "Haircut", date: "2026-06-12", time: "10:00" }, { phone: "111", channel: "customer" });
+  assert.match(past.error, /already passed/);
+  const later = await reg.dispatch("book_appointment", { name: "X", service: "Haircut", date: "2026-06-12", time: "16:00" }, { phone: "111", channel: "customer" });
+  assert.strictEqual(later.booked, true);
+  const move = await reg.dispatch("reschedule_appointment", { id: "a", date: "2026-06-11", time: "11:00" }, { phone: "111", channel: "customer" });
+  assert.match(move.error, /already passed/);
+});
+
+test("booking the same thing twice returns the existing booking, unless they ask for another", async () => {
+  const deps = makeDeps({ now: () => new Date("2026-06-01T09:00:00") });
+  const reg = createToolRegistry(deps);
+  const args = { name: "Ana Cruz", service: "Haircut", date: "2026-06-12", time: "14:00" };
+  const first = await reg.dispatch("book_appointment", args, { phone: "111", channel: "customer", userText: "yes" });
+  assert.strictEqual(first.booked, true);
+  const again = await reg.dispatch("book_appointment", { ...args, date: "2026-06-19" }, { phone: "111", channel: "customer", userText: "yes" });
+  assert.strictEqual(again.alreadyBooked, true);
+  assert.strictEqual(deps.state.appts.length, 1);
+  const wanted = await reg.dispatch("book_appointment", { ...args, date: "2026-06-19" }, { phone: "111", channel: "customer", userText: "book another one for next week" });
+  assert.strictEqual(wanted.alreadyBooked, undefined);
+  assert.strictEqual(deps.state.appts.length, 2);
+});
+
+test("a garbled appointment id falls back to the customer's only live appointment, never to anyone else's", async () => {
+  const deps = makeDeps({ now: () => new Date("2026-06-01T09:00:00") });
+  deps.saveAppointments([
+    { id: "a", phone: "111", service: "Haircut", date: "2026-06-12", time: "10:00", status: "booked" },
+    { id: "b", phone: "222", service: "Beard trim", date: "2026-06-12", time: "11:00", status: "booked" },
+  ]);
+  const reg = createToolRegistry(deps);
+  const moved = await reg.dispatch("reschedule_appointment", { id: "made-up", date: "2026-06-13", time: "11:00" }, { phone: "111", channel: "customer", userText: "2026-06-13 at 11" });
+  assert.strictEqual(moved.rescheduled, true);
+  assert.strictEqual(deps.state.appts.find((x) => x.id === "a").time, "11:00");
+  assert.strictEqual(deps.state.appts.find((x) => x.id === "b").time, "11:00");   // untouched, and its date too
+  assert.strictEqual(deps.state.appts.find((x) => x.id === "b").date, "2026-06-12");
+  // a customer with nothing live gets an error, not someone else's appointment
+  const none = await reg.dispatch("cancel_appointment", { id: "b" }, { phone: "333", channel: "customer" });
+  assert.match(none.error, /not found/i);
+  // two live appointments and a garbled id: ask which
+  deps.saveAppointments([
+    { id: "c", phone: "444", service: "Haircut", date: "2026-06-12", time: "10:00", status: "booked" },
+    { id: "d", phone: "444", service: "Beard trim", date: "2026-06-13", time: "10:00", status: "booked" },
+  ]);
+  const amb = await reg.dispatch("cancel_appointment", { id: "zzz" }, { phone: "444", channel: "customer" });
+  assert.match(amb.error, /not found/i);
+});
+
+test("book_appointment refuses a placeholder instead of a real name", async () => {
+  const deps = makeDeps({ now: () => new Date("2026-06-01T09:00:00") });
+  const reg = createToolRegistry(deps);
+  for (const name of ["[customer's name]", "<name>", "Unknown", "N/A", "customer name", "Your name"]) {
+    const r = await reg.dispatch("book_appointment", { name, service: "Haircut", date: "2026-06-12", time: "14:00" }, { phone: "111", channel: "customer" });
+    assert.match(r.error, /not the customer's name/, JSON.stringify(name));
+  }
+  const empty = await reg.dispatch("book_appointment", { name: "", service: "Haircut", date: "2026-06-12", time: "14:00" }, { phone: "111", channel: "customer" });
+  assert.ok(empty.error);
+  assert.strictEqual(deps.state.appts.length, 0);
+  const ok = await reg.dispatch("book_appointment", { name: "Hal Park", service: "Haircut", date: "2026-06-12", time: "14:00" }, { phone: "111", channel: "customer" });
+  assert.strictEqual(ok.booked, true);
+});
+
+const { relativeShift } = require("../tools");
+test("relative phrases are understood as shifts from the existing appointment", () => {
+  assert.deepStrictEqual(relativeShift("sorry can i change it to the next day same time"), { days: 1, sameTime: true });
+  assert.deepStrictEqual(relativeShift("can we do it a week later?"), { days: 7, sameTime: false });
+  assert.deepStrictEqual(relativeShift("same time next week please"), { days: 7, sameTime: true });
+  assert.deepStrictEqual(relativeShift("make it the day before"), { days: -1, sameTime: false });
+  assert.deepStrictEqual(relativeShift("keep the same time"), { days: null, sameTime: true });
+  assert.strictEqual(relativeShift("can we do 11 instead"), null);
+  assert.strictEqual(relativeShift("next tuesday"), null);
+});
+
+test("reschedule works out 'the next day, same time' from the customer's own appointment", async () => {
+  const deps = makeDeps({ now: () => new Date("2026-06-01T09:00:00") });
+  deps.saveAppointments([{ id: "a", phone: "111", service: "Haircut", date: "2026-06-12", time: "10:00", status: "booked" }]);
+  const reg = createToolRegistry(deps);
+  // the model got the arithmetic wrong (a week out, and a different time); the customer's words decide
+  const r = await reg.dispatch("reschedule_appointment", { id: "a", date: "2026-06-19", time: "14:00" }, { phone: "111", channel: "customer", userText: "sorry can i change it to the next day same time", userConvo: "haircut friday 10am\nsorry can i change it to the next day same time", convoText: "haircut friday 10am\nsorry can i change it to the next day same time" });
+  assert.strictEqual(r.rescheduled, true);
+  const a = deps.state.appts.find((x) => x.id === "a");
+  assert.deepStrictEqual([a.date, a.time], ["2026-06-13", "10:00"]);
+});
+
+test("'same time' carries over an appointment's time even when this chat never said it", async () => {
+  const deps = makeDeps({ now: () => new Date("2026-06-01T09:00:00") });
+  deps.saveAppointments([{ id: "a", phone: "111", service: "Haircut", date: "2026-06-12", time: "10:00", status: "booked" }]);
+  const reg = createToolRegistry(deps);
+  const text = "can we do the next day, same time?";
+  const r = await reg.dispatch("reschedule_appointment", { id: "a", date: "2026-06-13", time: "10:00" }, { phone: "111", channel: "customer", userText: text, userConvo: text, convoText: text, lastAssistant: "" });
+  assert.strictEqual(r.rescheduled, true);
+  assert.strictEqual(deps.state.appts[0].time, "10:00");
+});
+
+test("asking to change a booking the customer already has points the model at reschedule_appointment, with the numbers", async () => {
+  const deps = makeDeps({ now: () => new Date("2026-06-01T09:00:00") });
+  const reg = createToolRegistry(deps);
+  const args = { name: "Ravi Menon", service: "Haircut", date: "2026-06-12", time: "10:00" };
+  const first = await reg.dispatch("book_appointment", args, { phone: "111", channel: "customer", userText: "haircut friday 10am" });
+  assert.strictEqual(first.booked, true);
+  const change = await reg.dispatch("book_appointment", args, { phone: "111", channel: "customer", userText: "sorry can i change it to the next day same time" });
+  assert.match(change.error, /CHANGE it/);
+  assert.match(change.error, new RegExp(`id "${first.appointment.id}"`));
+  assert.match(change.error, /date "2026-06-13" and time "10:00"/);
+  assert.strictEqual(deps.state.appts.length, 1);
+  // a plain repeated yes is still just confirmed
+  const yes = await reg.dispatch("book_appointment", args, { phone: "111", channel: "customer", userText: "yes" });
+  assert.strictEqual(yes.alreadyBooked, true);
+});
+
+test("a reschedule is not forced back to the day named earlier in the chat (that is the day being moved away from)", async () => {
+  const deps = makeDeps({ now: () => new Date("2026-06-01T09:00:00") });
+  deps.saveAppointments([{ id: "a", phone: "111", service: "Haircut", date: "2026-06-13", time: "10:00", status: "booked" }]);   // was booked for "Friday"... now Saturday
+  const reg = createToolRegistry(deps);
+  const ctx = { phone: "111", channel: "customer", userText: "yes pls", userConvo: "haircut saturday 10am\nchange it to the next day\nyes pls", convoText: "haircut saturday 10am 10:00\nMove to Sunday?\nyes pls", lastAssistant: "Would you like to move it to Monday, June 15 at 10:00?" };
+  const r = await reg.dispatch("reschedule_appointment", { id: "a", date: "2026-06-15", time: "10:00" }, ctx);
+  assert.strictEqual(r.rescheduled, true);
+  assert.strictEqual(deps.state.appts[0].date, "2026-06-15");
+});
+
+const { isInfoQuestion } = require("../tools");
+test("informational questions do not get a tappable list of times", async () => {
+  for (const q of ["what do i have booked?", "how long does a kids cut take", "how much is a beard trim", "do you take card?", "when is my appointment"]) assert.ok(isInfoQuestion(q), q);
+  for (const q of ["can i book a haircut tuesday", "what times are free friday?", "do you have anything open tomorrow", "i need a haircut", "how long does it take? and book me for 3pm"]) assert.ok(!isInfoQuestion(q), q);
+  const deps = makeDeps({ now: () => new Date("2026-06-01T09:00:00") });
+  const reg = createToolRegistry(deps);
+  const blocked = await reg.dispatch("offer_time_slots", { date: "2026-06-12" }, { phone: "1", channel: "customer", userText: "how long does a kids cut take" });
+  assert.strictEqual(blocked.offered, false);
+  assert.match(blocked.error, /asked a question/);
+  const ok = await reg.dispatch("offer_time_slots", { date: "2026-06-12" }, { phone: "1", channel: "customer", userText: "what times are free friday?" });
+  assert.strictEqual(ok.offered, true);
+});
+
+test("a relation is not a name: \"X's husband\" is refused", async () => {
+  const deps = makeDeps({ now: () => new Date("2026-06-01T09:00:00") });
+  const reg = createToolRegistry(deps);
+  for (const name of ["Ravi Menon's husband", "my husband", "Beth's friend", "Anna’s son"]) {
+    const r = await reg.dispatch("book_appointment", { name, service: "Haircut", date: "2026-06-12", time: "14:00" }, { phone: "111", channel: "customer" });
+    assert.match(r.error, /not the customer's name/, name);
+  }
+  const ok = await reg.dispatch("book_appointment", { name: "Tom Quinn", service: "Haircut", date: "2026-06-12", time: "14:00" }, { phone: "111", channel: "customer" });
+  assert.strictEqual(ok.booked, true);
 });

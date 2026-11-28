@@ -80,10 +80,199 @@ function buildToolDefs(deps) {
 }
 
 // ── book_appointment ───────────────────────────────────────────────────────
+// Small models sometimes book a time nobody asked for (3pm requested, 3:30 booked). A booking must match a time that
+// was actually said in the chat, by the customer or the assistant; otherwise the model is sent back to confirm it.
+function timeSaid(time, text) {
+  const [h24, m] = String(time).split(":").map(Number);
+  const t = String(text || "").toLowerCase()
+    .replace(/\d{4}-\d{2}-\d{2}/g, " ").replace(/\d{1,2}\/\d{1,2}(\/\d+)?/g, " ");
+  if (h24 === 12 && m === 0 && /\bnoon\b|正午/.test(t)) return true;
+  const re = /(\d{1,2})\s*時\s*(半|(\d{2})\s*分?)?|(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?(?![\d])/g;
+  let x;
+  while ((x = re.exec(t))) {
+    const jp = x[1] != null;
+    const n = +(jp ? x[1] : x[4]);
+    const mm = jp ? (x[2] === "半" ? 30 : +(x[3] || 0)) : +(x[5] || 0);
+    if (mm !== m) continue;
+    const mer = !jp && x[6] ? x[6][0] : null;
+    if (mer === "p" ? (n % 12) + 12 === h24 : mer === "a" ? n % 12 === h24 : n === h24 || n % 12 === h24 % 12) return true;
+  }
+  return false;
+}
+
+// Same idea for the day: if the customer named one (a weekday, "tomorrow", "Dec 5", an ISO date), the booking has to
+// land on it. Models are poor at weekday arithmetic ("Monday" came out as a Saturday). Customer words win; the
+// assistant's own words are only used when the customer never named a day (they just said "yes" to an offer).
+// Returns the dates the text points to, or [] when it names none.
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
+function datesNamed(text, now = new Date()) {
+  const t = String(text || "").toLowerCase();
+  const out = new Set();
+  const base = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const plus = (n) => { const d = new Date(base); d.setDate(d.getDate() + n); return ymd(d); };
+  for (const m of t.matchAll(/\b(\d{4})-(\d{2})-(\d{2})\b/g)) out.add(m[0]);
+  if (/\btoday\b|今日/.test(t)) out.add(plus(0));
+  if (/\btomorrow\b|\btmrw\b|\btmr\b|明日/.test(t)) out.add(plus(1));
+  const ABBR = ["sun", "mon", "tue|tues", "wed", "thu|thur|thurs", "fri", "sat"];
+  DAYS.forEach((day, i) => {
+    const jp = "日月火水木金土"[i] + "曜";
+    const nextRe = new RegExp(`\\bnext (?:${day}|${ABBR[i]})\\b|来週の?${jp}`);
+    const plainRe = new RegExp(`\\b(?:${day}|${ABBR[i]})\\b|${jp}`);
+    const isNext = nextRe.test(t), plain = plainRe.test(t.replace(nextRe, " "));
+    if (!isNext && !plain) return;
+    const gap = (i - base.getDay() + 7) % 7;                        // 0 = today
+    if (plain) out.add(plus(gap));
+    if (isNext) { out.add(plus(gap || 7)); out.add(plus((gap || 7) + 7)); }   // "next tuesday" is read both ways
+  });
+  const monthRe = MONTHS.map((m) => m.slice(0, 3)).join("|");
+  const addMD = (mo, day) => {
+    for (const y of [base.getFullYear(), base.getFullYear() + 1]) {
+      const d = new Date(y, mo, day);
+      if (d.getMonth() === mo && d >= base) { out.add(ymd(d)); return; }
+    }
+  };
+  for (const m of t.matchAll(new RegExp(`\\b(${monthRe})[a-z]*\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?\\b`, "g"))) addMD(MONTHS.findIndex((x) => x.startsWith(m[1])), +m[2]);
+  for (const m of t.matchAll(new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+(?:of\\s+)?(${monthRe})[a-z]*\\b`, "g"))) addMD(MONTHS.findIndex((x) => x.startsWith(m[2])), +m[1]);
+  for (const m of t.matchAll(/(\d{1,2})月(\d{1,2})日/g)) addMD(+m[1] - 1, +m[2]);
+  return [...out];
+}
+function dateMismatch(date, userText, otherText, now = new Date()) {
+  let want = datesNamed(userText, now);
+  if (!want.length) want = datesNamed(otherText, now);
+  return !want.length || want.includes(date) ? null : want;
+}
+const dayLabel = (iso) => `${DAYS[new Date(iso + "T12:00:00").getDay()]} ${iso}`;
+// A booking or move to the wrong day is refused, and the model is told exactly what to do next.
+function dateProblem(date, userText, otherText, now = new Date(), tool = "book_appointment") {
+  const want = dateMismatch(date, userText, otherText, now);
+  if (!want) return null;
+  return `The customer asked for ${want.map(dayLabel).join(" or ")}, not ${date}. Do not use ${date}.` +
+    (want.length === 1 ? ` Call ${tool} again now with date "${want[0]}" and the same other details. Do not mention this correction to the customer.` : " Use the date the customer asked for. Do not mention this correction to the customer.");
+}
+// Availability lookups may legitimately try other days, so they only get a warning.
+function withDateWarning(handler, deps) {
+  return async (args, ctx = {}) => {
+    // The usual slip: the right weekday but the wrong week ("Thursday" -> the Thursday after next). Fix that one quietly;
+    // a different weekday may be the model offering an alternative, so that only gets a warning.
+    if (ctx.userMsgs && args.date) {
+      const want = resolveDate(ctx, nowOf(deps));
+      if (want && want !== args.date && weekdayOf(want) === weekdayOf(args.date)) args = { ...args, date: want };
+    }
+    const r = await handler(args, ctx);
+    const want = ctx.userConvo != null && r && typeof r === "object" ? dateMismatch(args.date, ctx.userConvo, ctx.convoText, nowOf(deps)) : null;
+    return want ? { ...r, warning: `The customer asked for ${want.map(dayLabel).join(" or ")}, but you looked at ${args.date}. If they still want ${want[0]}, check that date instead. Do not mention this correction to the customer.` } : r;
+  };
+}
+
+// The menu is the authority on a service's name and price; a model should not be the one to say what it costs.
+// "- Haircut ($40, 30 min)" lines. An exact name wins; otherwise a match has to be unambiguous ("cut" fits several
+// items, so it fits none) and then the service is stored under the menu's own name.
+function menuItem(menuText, service) {
+  const plain = (x) => String(x || "").toLowerCase().replace(/['\u2019`]/g, "").replace(/\s+/g, " ").trim();
+  const svc = plain(service);
+  if (!svc) return null;
+  const items = [];
+  for (const line of String(menuText || "").split("\n")) {
+    const m = /^\s*[-*\u2022]?\s*([^($\n]+?)\s*\(\s*\$?\s*(\d+(?:\.\d+)?)/.exec(line);
+    if (m) items.push({ name: m[1].trim(), key: plain(m[1]), price: "$" + m[2] });
+  }
+  const only = (list) => (list.length === 1 ? list[0] : null);
+  const exact = items.find((i) => i.key === svc);
+  const hit = exact || only(items.filter((i) => i.key.includes(svc))) || only(items.filter((i) => svc.includes(i.key)));
+  return hit ? { name: hit.name, price: hit.price } : null;
+}
+const menuPrice = (menuText, service) => (menuItem(menuText, service) || {}).price || null;
+
+// How many different clock times a message mentions: one or two means a proposal ("2pm on Tuesday?"), a long list
+// of slots is not something a bare "yes" can accept.
+function countTimes(text) {
+  const t = String(text || "").toLowerCase().replace(/\d{4}-\d{2}-\d{2}/g, " ").replace(/\d{1,2}\/\d{1,2}(\/\d+)?/g, " ");
+  const seen = new Set();
+  for (const x of t.matchAll(/(\d{1,2})\s*時\s*(半|(\d{2})\s*分?)?|(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm|a\.m\.|p\.m\.)?(?![\d])/g)) {
+    const jp = x[1] != null;
+    const hasClock = jp || x[5] != null || x[6] != null;
+    if (!hasClock) continue;                                   // a bare number is not a time
+    seen.add(`${jp ? x[1] : x[4]}:${jp ? (x[2] === "半" ? 30 : x[3] || 0) : x[5] || 0}${!jp && x[6] ? x[6][0] : ""}`);
+  }
+  return seen.size;
+}
+// Why a booking time cannot be trusted, or null. Customer words win; the assistant's last message counts only
+// when it proposed one or two specific times (the customer said yes to it).
+function timeProblem(time, ctx) {
+  if (ctx.convoText == null) return null;
+  const mine = ctx.userConvo != null ? ctx.userConvo : ctx.convoText;
+  if (timeSaid(time, mine)) return null;
+  if (ctx.lastAssistant && countTimes(ctx.lastAssistant) <= 2 && timeSaid(time, ctx.lastAssistant)) return null;
+  return `The customer has not chosen ${time}. Do not use it. Ask which time they want (or offer the open times) and use exactly the time they pick.`;
+}
+
+// The one day the customer means, when their words settle it: their latest message, else the single day the
+// assistant just offered (they said yes), else the latest earlier message that names exactly one. null if unclear.
+function resolveDate(ctx, now = new Date()) {
+  const latest = datesNamed(ctx.userText, now);
+  if (latest.length) return latest.length === 1 ? latest[0] : null;
+  const named = new Set();
+  for (const m of ctx.userMsgs || []) for (const d of datesNamed(m, now)) named.add(d);
+  // an offer usually ends with the proposal ("Tuesday is full. How about Wednesday?"), so read it from the end
+  let offered = null;
+  for (const sent of String(ctx.lastAssistant || "").split(/(?<=[.!?])\s+/).reverse()) {
+    let d = datesNamed(sent, now);
+    if (d.length > 1) {                                   // "Saturday, December 5": the explicit date says which Saturday
+      const explicit = datesNamed(sent.replace(/\b(?:sun|mon|tues?|wed|thu(?:rs?)?|fri|sat)[a-z]*\b/gi, " "), now);
+      if (explicit.length === 1) d = explicit;
+    }
+    if (d.length) { offered = d.length === 1 ? { date: d[0], sent } : null; break; }
+  }
+  if (offered) {
+    // The customer's own day wins over an offer that contradicts it, unless the offer is clearly an alternative.
+    const alternative = /how about|instead|alternative|another day|fully booked|no (?:slots|availability|openings)|not available|unavailable|closed|next available|full\b/i.test(ctx.lastAssistant || "");
+    if (named.size === 1 && !named.has(offered.date) && !alternative) return [...named][0];
+    return offered.date;
+  }
+  for (const m of [...(ctx.userMsgs || [])].reverse()) { const d = datesNamed(m, now); if (d.length) return d.length === 1 ? d[0] : null; }
+  return null;
+}
+const weekdayOf = (iso) => DAYS[new Date(iso + "T12:00:00").getDay()];
+
+const nowOf = (deps) => (deps && deps.now ? deps.now() : new Date());
+
+// A booking in the past is never valid.
+const inPast = (date, time, deps) => {
+  const now = deps.now ? deps.now() : new Date();
+  return new Date(`${date}T${time}:00`).getTime() < now.getTime();
+};
+
+// The appointment a customer means. Models sometimes invent or garble the id; when it does not match but this
+// customer has exactly one live appointment, that is the one (never anyone else's).
+function findOwnAppt(list, id, phone) {
+  const mine = list.map((a, i) => ({ a, i })).filter((x) => x.a.phone === phone && x.a.status !== "cancelled");
+  const exact = mine.find((x) => x.a.id === id);
+  if (exact) return exact.i;
+  return mine.length === 1 ? mine[0].i : -1;
+}
+
+// A name like "[customer's name]" or "Unknown" is the model filling in a blank, not a person.
+const PLACEHOLDER_NAME = /^\s*$|['\u2019]s\s+(?:husband|wife|son|daughter|friend|partner|mom|mum|dad|brother|sister|kid|child|boyfriend|girlfriend|spouse)\b|\b(?:my|your|his|her)\s+(?:husband|wife|son|daughter|friend|partner|mom|dad|brother|sister|kid|child)\s*$|[\[\]<>{}]|\b(?:customer|client|user)(?:['\u2019]s)?\s*(?:full\s*)?name\b|^\s*(?:unknown|n\/?a|none|null|undefined|name|full name|your name|first last|john doe|jane doe|test)\s*$/i;
+
+// "move it to the next day", "a week later", "same time": a shift from the appointment they already have, which a model
+// tends to get wrong. Returns { days, sameTime } for what the customer's message asks, or null.
+function relativeShift(text) {
+  const t = String(text || "").toLowerCase();
+  let days = null;
+  if (/\b(?:the )?(?:next|following) day\b|\bday after\b|\ba day later\b|\b1 day later\b|\bone day later\b|\bpush it (?:back )?a day\b/.test(t)) days = 1;
+  else if (/\b(?:a|1|one) week later\b|\bsame (?:day|time) next week\b|\bnext week,? same\b|\bone week (?:later|after)\b/.test(t)) days = 7;
+  else if (/\b(?:the )?(?:previous|day before)\b|\ba day earlier\b|\bday before\b/.test(t)) days = -1;
+  const sameTime = /\bsame (?:time|hour)\b|\bat the same time\b/.test(t);
+  return days == null && !sameTime ? null : { days, sameTime };
+}
+const addDaysISO = (iso, n) => { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return ymd(d); };
+
 function bookAppointmentDef(deps) {
   return {
     name: "book_appointment",
-    description: "Create a new appointment after the customer has confirmed the details.",
+    description: "CALL THIS to make the booking once the customer has confirmed name, service, date and time. Nothing is booked until you call it. Use the exact time the customer chose, never a different one.",
     channels: ["customer"],
     parameters: {
       type: "object",
@@ -98,20 +287,45 @@ function bookAppointmentDef(deps) {
       required: ["name", "service", "date", "time"],
     },
     handler: async (args, ctx) => {
+      if (PLACEHOLDER_NAME.test(String(args.name || ""))) return { error: "That is not the customer's name. Ask the customer for their name, then book with exactly the name they give." };
+      let fixedDate = null;
+      if (ctx.userMsgs) { const want = resolveDate(ctx, nowOf(deps)); if (want && want !== args.date) { fixedDate = want; args = { ...args, date: want }; } }
+      // The customer says "yes" after a booking was already made: confirm the one they have, don't make a second.
+      const norm = (x) => String(x || "").toLowerCase().replace(/\s+/g, " ").trim();
+      const wantsAnother = /\b(another|again|second|one more|extra|also|as well)\b/i.test(ctx.userText || "");
+      const already = wantsAnother ? null : deps.loadAppointments().find((a) => a.phone === ctx.phone && a.status !== "cancelled"
+        && norm(a.customerName) === norm(args.name) && norm(a.service) === norm(args.service) && a.date >= ymd(deps.now ? deps.now() : new Date()));
+      if (already && /\b(?:change|move|reschedul\w*|switch|instead|push|shift|different (?:day|time)|next day|day after|a day later|a week later|earlier|later)\b/i.test(ctx.userText || "")) {
+        // They are asking to CHANGE the booking they have, not to make it again: send the model to the right tool, with the numbers.
+        const shift = relativeShift(ctx.userText);
+        const hint = [shift && shift.days != null ? `date "${addDaysISO(already.date, shift.days)}"` : "", shift && shift.sameTime ? `time "${already.time}"` : ""].filter(Boolean).join(" and ");
+        return { error: `The customer already has this ${already.service} (${weekdayOf(already.date)} ${already.date} at ${already.time}) and is asking to CHANGE it, not to book another. Call reschedule_appointment with id "${already.id}"${hint ? " and " + hint : ""}, using the new day and time the customer asked for for anything not given. Do not call book_appointment.` };
+      }
+      if (already) return { booked: true, alreadyBooked: true, appointment: already, note: `This customer already has this ${already.service} booked for ${weekdayOf(already.date)} ${already.date} at ${already.time}. Tell the customer it is confirmed for that day and time. Do not say you tried to book again or that anything went wrong.` };
       // When auto-confirm is off, record the booking as "pending" so it is
       // distinguishable in the dashboard (it still occupies the slot).
       const check = sched.validateBooking(scheduleOf(deps), bookingsForChecks(deps), args, deps.getConfig().slotMinutes || 30);
       if (!check.ok) return { error: check.error };
+      if (inPast(args.date, args.time, deps)) return { error: `${args.date} ${args.time} has already passed. Ask the customer for a day and time that is still ahead.` };
+      if (ctx.userConvo != null && !fixedDate) {
+        const bad = dateProblem(args.date, ctx.userConvo, ctx.convoText, nowOf(deps));
+        if (bad) return { error: bad };
+      }
+      if (ctx.lastAssistant && !fixedDate && ctx.userText != null && !datesNamed(ctx.userText, nowOf(deps)).length) {
+        const offered = datesNamed(ctx.lastAssistant, nowOf(deps));
+        if (offered.length && !offered.includes(args.date)) return { error: `Your last message offered ${offered.map(dayLabel).join(" or ")} and the customer accepted that, not ${args.date}. Call book_appointment again now with date "${offered[0]}" and the same other details. Do not mention this correction to the customer.` };
+      }
+      { const bad = timeProblem(args.time, ctx); if (bad) return { error: bad }; }
       const status = deps.getConfig().autoConfirm ? "booked" : "pending";
       const appt = {
         id: deps.makeId(),
         customerName: args.name,
         phone: ctx.phone,
-        service: args.service,
+        service: (menuItem(deps.getConfig().services, args.service) || {}).name || args.service,
         date: args.date,
         time: args.time,
         location: args.location || "",
-        price: args.price || "",
+        price: menuPrice(deps.getConfig().services, args.service) || (/^\d+(\.\d+)?$/.test(String(args.price || "").trim()) ? "$" + String(args.price).trim() : args.price || ""),
         notes: "",
         bookedByBot: true,
         status,
@@ -120,7 +334,7 @@ function bookAppointmentDef(deps) {
       const list = deps.loadAppointments();
       list.push(appt);
       deps.saveAppointments(list);
-      return { booked: true, appointment: appt };
+      return { booked: true, appointment: appt, ...(fixedDate ? { note: `Booked for ${weekdayOf(fixedDate)} ${fixedDate}, the day the customer asked for. Say that day.` } : {}) };
     },
   };
 }
@@ -129,14 +343,15 @@ function bookAppointmentDef(deps) {
 function lookupAppointmentDef(deps) {
   return {
     name: "lookup_appointment",
-    description: "Find the current customer's existing active (non-cancelled) appointments. Use before rescheduling or cancelling.",
+    description: "Call first when the customer wants to change or cancel: returns their upcoming appointments and ids. The ids are internal: never ask the customer for one; describe appointments by service, date and time.",
     channels: ["customer"],
     parameters: { type: "object", properties: {}, required: [] },
     handler: async (_args, ctx) => {
       const mine = deps.loadAppointments()
         .filter((a) => a.phone === ctx.phone && a.status !== "cancelled")
         .sort((a, b) => `${a.date}T${a.time}`.localeCompare(`${b.date}T${b.time}`));
-      return { appointments: mine };
+      const wd = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+      return { appointments: mine.map((a) => ({ ...a, weekday: wd[new Date(a.date + "T12:00:00").getDay()] })) };
     },
   };
 }
@@ -158,7 +373,7 @@ function scheduleOf(deps) {
 function checkAvailabilityDef(deps) {
   return {
     name: "check_availability",
-    description: "List open appointment time slots for a given date, accounting for opening hours, holidays and how long the service takes. Use before offering or booking a time.",
+    description: "Call to get the real open times for a date (pass the service so its length fits). Use before offering or confirming any time.",
     channels: ["customer"],
     parameters: {
       type: "object",
@@ -168,14 +383,14 @@ function checkAvailabilityDef(deps) {
       },
       required: ["date"],
     },
-    handler: async (args) => {
+    handler: withDateWarning(async (args) => {
       const cfg = deps.getConfig();
       const r = sched.availableSlots(scheduleOf(deps), args.date, bookingsForChecks(deps), {
         service: args.service, slotMinutes: cfg.slotMinutes || 30,
       });
-      if (r.closed) return { date: args.date, closed: true, reason: r.reason, slots: [] };
-      return { date: args.date, holiday: r.holiday, minutesNeeded: r.minutes, slots: r.slots };
-    },
+      if (r.closed) return { date: args.date, weekday: weekdayOf(args.date), closed: true, reason: r.reason, slots: [] };
+      return { date: args.date, weekday: weekdayOf(args.date), holiday: r.holiday, minutesNeeded: r.minutes, slots: r.slots };
+    }, deps),
   };
 }
 
@@ -183,7 +398,7 @@ function checkAvailabilityDef(deps) {
 function rescheduleAppointmentDef(deps) {
   return {
     name: "reschedule_appointment",
-    description: "Move the customer's existing appointment to a new date/time. Check availability first. If the result says requested/pendingApproval the move has not happened yet.",
+    description: "Call to move the customer's appointment (id from lookup_appointment, never asked of the customer; plus new date and time; check availability first). If the result says requested/pendingApproval it has not moved yet.",
     channels: ["customer"],
     parameters: {
       type: "object",
@@ -196,10 +411,27 @@ function rescheduleAppointmentDef(deps) {
     },
     handler: async (args, ctx) => {
       const list = deps.loadAppointments();
-      const idx = list.findIndex((a) => a.id === args.id && a.phone === ctx.phone && a.status !== "cancelled");
+      const idx = findOwnAppt(list, args.id, ctx.phone);
       if (idx === -1) return { error: "Appointment not found for this customer" };
-      const check = sched.validateBooking(scheduleOf(deps), bookingsForChecks(deps), { date: args.date, time: args.time, service: list[idx].service, ignoreId: args.id }, deps.getConfig().slotMinutes || 30);
+      // "the next day, same time": work it out from the appointment they have (only when they named no explicit day)
+      let shifted = false, keptTime = false;
+      if (ctx.userText != null && !datesNamed(ctx.userText, nowOf(deps)).length) {
+        const shift = relativeShift(ctx.userText);
+        if (shift) {
+          const cur = list[idx];
+          if (shift.days != null) { args = { ...args, date: addDaysISO(cur.date, shift.days) }; shifted = true; }
+          if (shift.sameTime) { args = { ...args, time: cur.time }; keptTime = true; }
+        }
+      }
+      if (ctx.userText != null && !shifted) {
+        // Earlier messages named the day being moved AWAY from, so only the latest words and the last offer count here.
+        const bad = dateProblem(args.date, ctx.userText, ctx.lastAssistant || "", nowOf(deps), "reschedule_appointment");
+        if (bad) return { error: bad };
+      }
+      if (!keptTime) { const bad = timeProblem(args.time, ctx); if (bad) return { error: bad }; }
+      const check = sched.validateBooking(scheduleOf(deps), bookingsForChecks(deps), { date: args.date, time: args.time, service: list[idx].service, ignoreId: list[idx].id }, deps.getConfig().slotMinutes || 30);
       if (!check.ok) return { error: check.error };
+      if (inPast(args.date, args.time, deps)) return { error: `${args.date} ${args.time} has already passed. Ask the customer for a day and time that is still ahead.` };
       if (needsApproval(deps)) {                       // the owner wants to say yes first: file a request instead of moving it
         const r = deps.requestApproval({ kind: "reschedule", appt: list[idx], to: { date: args.date, time: args.time } });
         return { requested: true, pendingApproval: true, kind: "reschedule", appointment: list[idx], proposed: { date: args.date, time: args.time }, alreadyPending: !r.created, note: APPROVAL_NOTE };
@@ -215,7 +447,7 @@ function rescheduleAppointmentDef(deps) {
 function cancelAppointmentDef(deps) {
   return {
     name: "cancel_appointment",
-    description: "Cancel the customer's existing appointment. If the result says requested/pendingApproval it has not been cancelled yet.",
+    description: "Call to cancel the customer's appointment (id from lookup_appointment, never asked of the customer; if they have several, ask which by service and time first). If the result says requested/pendingApproval it is not cancelled yet.",
     channels: ["customer"],
     parameters: {
       type: "object",
@@ -224,7 +456,7 @@ function cancelAppointmentDef(deps) {
     },
     handler: async (args, ctx) => {
       const list = deps.loadAppointments();
-      const idx = list.findIndex((a) => a.id === args.id && a.phone === ctx.phone && a.status !== "cancelled");
+      const idx = findOwnAppt(list, args.id, ctx.phone);
       if (idx === -1) return { error: "Appointment not found for this customer" };
       if (needsApproval(deps)) {
         const r = deps.requestApproval({ kind: "cancel", appt: list[idx], to: null });
@@ -242,9 +474,7 @@ function escalateDef(deps) {
   return {
     name: "escalate_to_human",
     description:
-      "Hand the conversation to a human team member when the customer is upset or the request is beyond you. " +
-      "Set kind to \"unknown\" when it is a factual question you cannot answer from the knowledge base (it is then added to the owner's list of knowledge gaps), " +
-      "or \"complaint\" for an upset customer or any other reason.",
+      "CALL THIS whenever the customer is upset or complains (kind \"complaint\"), or asks something the business information does not cover (kind \"unknown\", which also adds it to the owner's list of knowledge gaps). Do not guess an answer; hand over to a human team member.",
     channels: ["customer"],
     parameters: {
       type: "object",
@@ -273,7 +503,7 @@ function escalateDef(deps) {
 function saveNoteDef(deps) {
   return {
     name: "save_customer_note",
-    description: "Save a short note about this customer's preferences for future conversations.",
+    description: "Save a note ONLY when the customer states a lasting preference or fact themselves (e.g. \"always mornings\", an allergy). Never infer or invent one from a booking.",
     channels: ["customer"],
     parameters: {
       type: "object",
@@ -604,6 +834,11 @@ function resolveKbGapDef(deps) {
 // reply the model writes next, so the customer gets one message with tappable options.
 const interactiveOn = (deps) => deps.getConfig().interactive !== false;
 
+// A tappable list of times is the answer to "when can I come?", not to "how long does it take?" or "what do I have booked?".
+const INFO_QUESTION = /\b(?:what (?:do|did) i have|do i have (?:an? )?(?:appointment|booking)|my (?:next |upcoming )?(?:appointment|booking)s?\b|when is my\b|how long (?:does|is|do|will)|how much|what(?:'s| is| are) (?:the |your )?(?:price|cost|hours|prices)|what time do (?:you|u) (?:open|close)|do you (?:take|accept|do)\b|policy)\b/i;
+const BOOKING_INTENT = /\b(?:book|reserve|schedule|available|availability|free (?:time|slot)s?|open slots?|any(?:thing)? (?:open|free|available)|when can i|can i (?:come|get|have)|need (?:an? )?(?:appointment|haircut|trim)|want (?:an? )?(?:appointment|haircut|trim))\b/i;
+const isInfoQuestion = (t) => INFO_QUESTION.test(String(t || "")) && !BOOKING_INTENT.test(String(t || ""));
+
 function offerTimeSlotsDef(deps) {
   return {
     name: "offer_time_slots",
@@ -620,14 +855,15 @@ function offerTimeSlotsDef(deps) {
       },
       required: ["date"],
     },
-    handler: async (args) => {
+    handler: withDateWarning(async (args, ctx = {}) => {
+      if (isInfoQuestion(ctx.userText)) return { offered: false, error: "The customer asked a question, not for times to choose from. Answer the question in words (use lookup_appointment for their own bookings, or the service list for prices and how long things take). Do not offer a list of times." };
       const cfg = deps.getConfig();
       const r = sched.availableSlots(scheduleOf(deps), args.date, bookingsForChecks(deps), { service: args.service, slotMinutes: cfg.slotMinutes || 30 });
-      if (r.closed) return { offered: false, date: args.date, closed: true, reason: r.reason, note: "Closed that day — suggest another date." };
+      if (r.closed) return { offered: false, date: args.date, weekday: weekdayOf(args.date), closed: true, reason: r.reason, note: "Closed that day — suggest another date." };
       if (!r.slots.length) return { offered: false, date: args.date, slots: [], note: "Fully booked that day — suggest another date." };
       if (!interactiveOn(deps)) return { offered: false, date: args.date, slots: r.slots.map((s) => s.time), note: "Buttons are off: list a few of these times in your message." };
-      return { offered: true, date: args.date, service: args.service || "", minutes: r.minutes, slots: r.slots, note: "A tappable list of these times will be attached to your reply." };
-    },
+      return { offered: true, date: args.date, weekday: weekdayOf(args.date), service: args.service || "", minutes: r.minutes, slots: r.slots, note: "A tappable list of these times will be attached to your reply." };
+    }, deps),
   };
 }
 
@@ -652,4 +888,4 @@ function offerChoicesDef(deps) {
   };
 }
 
-module.exports = { createToolRegistry, validateArgs };
+module.exports = { createToolRegistry, validateArgs, menuItem, isInfoQuestion, relativeShift, timeSaid, countTimes, timeProblem, resolveDate, datesNamed, dateProblem, menuPrice };

@@ -23,6 +23,7 @@
     "express": "^4.19.0"
   },
   "devDependencies": {
+    "@mlc-ai/web-llm": "^0.2.89",
     "@tauri-apps/cli": "^2",
     "@yao-pkg/pkg": "^5.11.0",
     "buffer": "^6.0.3",

@@ -41,6 +41,15 @@ await build({
   logLevel: "warning",
 });
 
+// The in-browser model runtime (WebLLM) is a separate ES module, fetched only if a visitor opts in.
+await build({
+  stdin: { contents: 'export * from "@mlc-ai/web-llm";', resolveDir: root, loader: "js" },
+  outfile: path.join(out, "webllm.js"),
+  bundle: true, format: "esm", platform: "browser", target: "es2022", minify: true, legalComments: "none",
+  logLevel: "warning",
+});
+fs.copyFileSync(path.join(root, "web-demo", "browser-ai.js"), path.join(out, "browser-ai.js"));
+
 // The admin UI: same file the server serves, with root-absolute asset links made relative
 // (Pages serves it from a sub-path), the server bundle loaded first, and downloads as blobs.
 let html = fs.readFileSync(path.join(root, "public", "index.html"), "utf8");
@@ -50,10 +59,10 @@ html = html
   .replace(/(id="demo-cta"[^>]*>)hisho\.ai →/, "$1About Hisho →")
   .replace(/location\.href\s*=\s*('\/admin\/[^;]*?)\s*;/g, "hishoDownload($1);");
 if (!html.includes('<script src="fuzzy.js">')) throw new Error("build: could not rewrite asset links in public/index.html");
-html = html.replace("<head>", '<head>\n<script src="hisho-server.js"></script>');
+html = html.replace("<head>", '<head>\n<script src="hisho-server.js"></script>\n<script src="browser-ai.js" defer></script>');
 fs.writeFileSync(path.join(out, "index.html"), html);
 
 for (const f of ["fuzzy.js", "i18n.js", "i18n-ja.js", "icon.png"]) fs.copyFileSync(path.join(root, "public", f), path.join(out, f));
 
 const kb = (fs.statSync(path.join(out, "hisho-server.js")).size / 1024).toFixed(0);
-console.log(`Demo built → site/demo/ (hisho-server.js ${kb} kB)`);
+console.log(`Demo built → site/demo/ (hisho-server.js ${kb} kB, webllm.js ${(fs.statSync(path.join(out, "webllm.js")).size / 1024).toFixed(0)} kB, loaded only on opt-in)`);
